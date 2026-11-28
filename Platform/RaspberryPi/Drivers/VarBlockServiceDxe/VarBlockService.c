@@ -159,6 +159,8 @@ DoSpiCommand (
   int cur_byte;
   UINT32 ret = 0;
 
+  MmioWrite32 (mFvInstance->SpiBase + BCM2835_SPI_CS,
+               BCM2835_SPI_CS_CLEAR_RX | BCM2835_SPI_CS_CLEAR_TX);
   MmioWrite32 (mFvInstance->SpiBase + BCM2835_SPI_CS, BCM2835_SPI_CS_TA);
 
   for (cur_byte = 0 ;cur_byte < in_len + out_len; cur_byte++)
@@ -213,7 +215,8 @@ ReadDeviceId (VOID)
 
   Routine Description:
      Sends the SPI device identification command then checks to see
-     if its a winbond we recognize, and returns the expected capacity.
+     if it's a recognized flash chip (Winbond, Puya, GigaDevice),
+     and returns the expected capacity.
 
   Arguments:
 
@@ -224,15 +227,17 @@ ReadDeviceId (VOID)
   UINT8 Buffer[32];
   Buffer[0] = 0x9F;
 
-  DoSpiCommand (Buffer, 3, 1);   //EF 30 31 is the winbond W25X40CL on the base rpi4
-  if (Buffer[0] != 0xEF) {
-    DEBUG ((DEBUG_INFO, "ReadDeviceId %02X %02X %02X\n",
-            Buffer[0], Buffer[1], Buffer[2]));
-  }
-  // Lets assume we understand JEDEC type 0x30
-  if (Buffer[1] == 0x30) {
-    // it should be 512K
-    return 1 << Buffer[2]; //not really standard...
+  DoSpiCommand (Buffer, 3, 1);
+  DEBUG ((DEBUG_INFO, "ReadDeviceId %02X %02X %02X\n",
+          Buffer[0], Buffer[1], Buffer[2]));
+
+  // Winbond (0xEF 0x30), Puya (0x85 0x20), GigaDevice (0xC8 0x40)
+  if ((Buffer[0] == 0xEF && Buffer[1] == 0x30) ||
+      (Buffer[0] == 0x85 && Buffer[1] == 0x20) ||
+      (Buffer[0] == 0xC8 && Buffer[1] == 0x40)) {
+    if (Buffer[2] >= 0x11 && Buffer[2] <= 0x18) {
+      return 1 << Buffer[2];
+    }
   }
 
   return 0;
@@ -448,8 +453,13 @@ WriteSpi (
 
     DisableSpiWp ();
 
-    while (ReadSpiStatus () != 2) {
-      DEBUG ((DEBUG_INFO, "Spi status %X \n", ReadSpiStatus ()));
+    loop = 1000 * SPI_CS_READS_PER_US;
+    while ((ReadSpiStatus () & 0x02) == 0) {
+      loop--;
+      if (loop == 0) {
+        DEBUG ((DEBUG_ERROR, "WEL not set, status %X\n", ReadSpiStatus ()));
+        break;
+      }
     }
 
     Buffer[0] = 0x02; //write len
@@ -1459,6 +1469,10 @@ FvbInitialize (
   GpioSetPull (43, GPIO_PULL_DOWN);
   GpioSetPull (44, GPIO_PULL_DOWN);
   GpioSetPull (45, GPIO_PULL_DOWN);
+
+  if ((MmioRead32 (mFvInstance->SpiBase + BCM2835_SPI_CLK) & 0xffff) == 0) {
+    MmioWrite32 (mFvInstance->SpiBase + BCM2835_SPI_CLK, 128);
+  }
 
   mFvInstance->FlashOffset = WalkFlashVolume ();
 

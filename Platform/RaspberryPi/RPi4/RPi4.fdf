@@ -298,7 +298,7 @@ READ_LOCK_STATUS   = TRUE
   #
   INF Platform/RaspberryPi/Drivers/BcmI2CPlatform/BcmI2CPlatform.inf
   INF Silicon/Broadcom/Drivers/I2cDxe/I2cDxe.inf
-  INF RuleOverride = RTC_RUNTIME EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
+  INF FILE_GUID = 9d539f19-5fb6-4088-a81d-aaeb90446751 EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
 #  FILE DRIVER = 9d539f19-5fb6-4088-a81d-aaeb90446751 {
 #    SECTION  PE32 = EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
 #    SECTION  PE32 =  $(INF_OUTPUT)Build/RPi4/DEBUG_GCC5/AARCH64/RealTimeClock_9d539f19-5fb6-4088-a81d-aaeb90446751.efi

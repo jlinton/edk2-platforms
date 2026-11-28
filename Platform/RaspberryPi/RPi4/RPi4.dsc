@@ -32,7 +32,11 @@
   DEFINE SECURE_BOOT_ENABLE      = FALSE
   DEFINE INCLUDE_TFTP_COMMAND    = FALSE
   DEFINE DEBUG_PRINT_ERROR_LEVEL = 0x8000004F
-  DEFINE SPI_VARIABLES           = 0
+  DEFINE SPI_VARIABLES           = 1
+  DEFINE EMMC2_LEGACY_DMA        = 0
+  DEFINE RESIDENT_VPU            = 0
+  DEFINE PCC_NATIVE_TEST         = 0
+  DEFINE PCC_FEDORA_TEST_LAYOUT  = 0
 
 !ifndef TFA_BUILD_ARTIFACTS
   #
@@ -237,9 +241,9 @@
 ###################################################################################################
 
 [BuildOptions]
-  GCC:*_*_*_CC_FLAGS          = -DRPI_MODEL=4 -DSPI_VARIABLES=$(SPI_VARIABLES)
+  GCC:*_*_*_CC_FLAGS          = -DRPI_MODEL=4 -DSPI_VARIABLES=$(SPI_VARIABLES) -DRESIDENT_VPU=$(RESIDENT_VPU) -DEMMC2_LEGACY_DMA=$(EMMC2_LEGACY_DMA) -DPCC_NATIVE_TEST=$(PCC_NATIVE_TEST) -DPCC_FEDORA_TEST_LAYOUT=$(PCC_FEDORA_TEST_LAYOUT)
   GCC:*_*_*_PP_FLAGS          = -DRPI_MODEL=4
-  GCC:*_*_*_ASLPP_FLAGS       = -DRPI_MODEL=4
+  GCC:*_*_*_ASLPP_FLAGS       = -DRPI_MODEL=4 -DEMMC2_LEGACY_DMA=$(EMMC2_LEGACY_DMA) -DRESIDENT_VPU=$(RESIDENT_VPU) -DPCC_NATIVE_TEST=$(PCC_NATIVE_TEST) -DPCC_FEDORA_TEST_LAYOUT=$(PCC_FEDORA_TEST_LAYOUT)
   GCC:*_*_*_ASLCC_FLAGS       = -DRPI_MODEL=4
   GCC:*_*_*_VFRPP_FLAGS       = -DRPI_MODEL=4
   GCC:RELEASE_*_*_CC_FLAGS    = -DMDEPKG_NDEBUG -DNDEBUG
@@ -323,7 +327,7 @@
   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|$(DEBUG_PRINT_ERROR_LEVEL)
 
   gEfiMdePkgTokenSpaceGuid.PcdReportStatusCodePropertyMask|0x07
-  gEfiMdeModulePkgTokenSpaceGuid.PcdExtFpdtBootRecordPadSize|0x20000000
+  gEfiMdeModulePkgTokenSpaceGuid.PcdExtFpdtBootRecordPadSize|0x30000
 
   #
   # Optional feature to help prevent EFI memory map fragments
@@ -518,7 +522,7 @@
   # Supporting > 3GB of memory.
   #
   gRaspberryPiTokenSpaceGuid.PcdRamMoreThan3GB|L"RamMoreThan3GB"|gConfigDxeFormSetGuid|0x0|0
-  gRaspberryPiTokenSpaceGuid.PcdRamLimitTo3GB|L"RamLimitTo3GB"|gConfigDxeFormSetGuid|0x0|1
+  gRaspberryPiTokenSpaceGuid.PcdRamLimitTo3GB|L"RamLimitTo3GB"|gConfigDxeFormSetGuid|0x0|0
 
   #
   # Device Tree and ACPI selection.
