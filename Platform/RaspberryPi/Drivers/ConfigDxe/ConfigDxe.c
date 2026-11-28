@@ -515,6 +515,7 @@ ApplyVariables (
   VOID
   )
 {
+  UINTN BluetoothFunction;
   UINTN Gpio34Group;
   UINTN Gpio48Group;
   EFI_STATUS Status;
@@ -760,26 +761,28 @@ ApplyVariables (
     GpioPinFuncSet (FanOnGpio, GPIO_FSEL_OUTPUT);
   }
 
-  //
-  // Fake the CTS signal as we don't support HW flow control yet.
-  // Pin 31 must be held LOW so that we can talk to the BT chip
-  // without flow control
-  //
-  GpioPinFuncSet (31, GPIO_FSEL_OUTPUT);
-  GpioPinConfigure (31, CLEAR_GPIO);
-
-  //
-  // Bluetooth pin muxing
-  //
-  if ((PcdGet32 (PcdUartInUse) == PL011_UART_IN_USE)) {
+  if (PcdGet32 (PcdUartInUse) == PL011_UART_IN_USE) {
     DEBUG ((DEBUG_INFO, "Enable Bluetooth over MiniUART\n"));
-    GpioPinFuncSet (32, GPIO_FSEL_ALT5);
-    GpioPinFuncSet (33, GPIO_FSEL_ALT5);
+    BluetoothFunction = GPIO_FSEL_ALT5;
   } else {
     DEBUG ((DEBUG_INFO, "Enable Bluetooth over PL011 UART\n"));
-    GpioPinFuncSet (32, GPIO_FSEL_ALT3);
-    GpioPinFuncSet (33, GPIO_FSEL_ALT3);
+    BluetoothFunction = GPIO_FSEL_ALT3;
   }
+
+#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+  GpioSetPull (30, GPIO_PULL_UP);   // CTS
+  GpioSetPull (31, GPIO_PULL_NONE); // RTS
+  GpioSetPull (32, GPIO_PULL_NONE); // TX
+  GpioSetPull (33, GPIO_PULL_UP);   // RX
+  GpioPinFuncSet (30, BluetoothFunction);
+  GpioPinFuncSet (31, BluetoothFunction);
+#else
+  // Hold the controller's CTS low for the legacy no-flow-control setup.
+  GpioPinFuncSet (31, GPIO_FSEL_OUTPUT);
+  GpioPinConfigure (31, CLEAR_GPIO);
+#endif
+  GpioPinFuncSet (32, BluetoothFunction);
+  GpioPinFuncSet (33, BluetoothFunction);
 
   // Assure I2C1 is selected on header
   if (PcdGet32 (PcdHwRtc)) {

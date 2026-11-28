@@ -15,6 +15,14 @@
 
 #include "AcpiTables.h"
 
+#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+#define BTH_UART_LINES 0xC0  // RTS and CTS
+#define BTH_UART_FLOW FlowControlHardware
+#else
+#define BTH_UART_LINES 0x00
+#define BTH_UART_FLOW FlowControlNone
+#endif
+
 // PL011 based UART.
 Device (URT0)
 {
@@ -62,6 +70,46 @@ Device (URTM)
   Name (_CID, "BCM2836")
   Name (_UID, 0x0)
   Name (_CCA, 0x0)
+#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+  // ACPI supplies the input frequency. The UART needs its AUX gate too.
+  OperationRegion (AUXE, SystemMemory, BCM2836_SOC_REGISTERS + BCM2836_AUX_ENABLES_OFFSET, 4)
+  Field (AUXE, DWordAcc, NoLock, Preserve) { MUEN, 1 }
+
+  PowerResource (MUPW, 0, 0)
+  {
+    Method (_STA, 0, NotSerialized) { Return (MUEN) }
+    Method (_ON, 0, Serialized) { Store (One, MUEN) }
+    Method (_OFF, 0, Serialized) { Store (Zero, MUEN) }
+  }
+
+  Name (_PR0, Package () { MUPW })
+  Name (_PR3, Package () {})
+
+  OperationRegion (MUSR, SystemMemory,
+    BCM2836_MINI_UART_BASE_ADDRESS + BCM2836_MINI_UART_MSR_OFFSET, 4)
+  Field (MUSR, DWordAcc, NoLock, Preserve) { , 4, CTSA, 1 }
+
+  OperationRegion (MUCT, SystemMemory,
+    BCM2836_MINI_UART_BASE_ADDRESS + BCM2836_MINI_UART_CNTL_OFFSET, 4)
+  Field (MUCT, DWordAcc, NoLock, Preserve)
+  {
+        , 2,
+    ARTS, 1, // Automatic RTS from receive FIFO level
+        , 3,
+    RPOL, 1  // Active-low automatic RTS
+  }
+
+  Method (BRTS, 1, Serialized)
+  {
+    If (Arg0) {
+      Store (One, RPOL)
+      Store (One, ARTS)
+    } Else {
+      Store (Zero, ARTS)
+      Store (Zero, RPOL)
+    }
+  }
+#endif
   Method (_STA)
   {
     Return (0xf)
@@ -101,6 +149,54 @@ Device(BTH0)
   Name (_HID, "BCM2EA6")
   Name (_CID, "BCM2EA6")
 
+#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+  Name (BTST, Zero)
+
+  // Power the mini UART before accessing its flow-control registers.
+  PowerResource (BTPW, 0, 1)
+  {
+    Method (_STA, 0, NotSerialized) { Return (BTST) }
+
+    Method (_ON, 0, Serialized)
+    {
+      If (\_SB.PCRQ (RPI_PCC_BT_ID, One, Zero)) {
+        Sleep (100) // Allow the controller to come out of reset.
+        If (LNot (URIU)) {
+          // Assert RTS after reset. Automatic RTS stays active across the
+          // UART driver's MCR writes, so CTS is ready when Linux opens it.
+          \_SB.GDV0.URTM.BRTS (One)
+          Store (10, Local0)
+          While (LAnd (Local0, LNot (\_SB.GDV0.URTM.CTSA))) {
+            Sleep (10)
+            Decrement (Local0)
+          }
+        }
+        Store (One, BTST)
+      }
+    }
+
+    Method (_OFF, 0, Serialized)
+    {
+      If (\_SB.PCRQ (RPI_PCC_BT_ID, 0x2, Zero)) {
+        Store (Zero, BTST)
+        If (LNot (URIU)) {
+          \_SB.GDV0.URTM.BRTS (Zero)
+        }
+        Sleep (100) // Hold the controller in reset before power-on.
+      }
+    }
+  }
+
+  Method (_PR0, 0, NotSerialized)
+  {
+    If (LNot (URIU)) {
+      Return (Package () { \_SB.GDV0.URTM.MUPW, BTPW })
+    }
+    Return (Package () { BTPW })
+  }
+  Name (_PR3, Package () {})
+#endif
+
   //
   // UART In Use will be dynamically updated during boot
   // 0x55 0x52 0x49 0x55 0xA 0x2 (Value must > 1)
@@ -121,24 +217,11 @@ Device(BTH0)
       115200,        // InitialBaudRate: in BPS
       ,              // BitsPerByte: default to 8 bits
       ,              // StopBits: Defaults to one bit
-      0x00,          // LinesInUse: 8 1-bit flags to
-                    //   declare enabled control lines.
-                    //   Raspberry Pi does not exposed
-                    //   HW control signals -> not supported.
-                    //   Optional bits:
-                    //   - Bit 7 (0x80) Request To Send (RTS)
-                    //   - Bit 6 (0x40) Clear To Send (CTS)
-                    //   - Bit 5 (0x20) Data Terminal Ready (DTR)
-                    //   - Bit 4 (0x10) Data Set Ready (DSR)
-                    //   - Bit 3 (0x08) Ring Indicator (RI)
-                    //   - Bit 2 (0x04) Data Carrier Detect (DTD)
-                    //   - Bit 1 (0x02) Reserved. Must be 0.
-                    //   - Bit 0 (0x01) Reserved. Must be 0.
+      BTH_UART_LINES, // LinesInUse
       ,              // IsBigEndian:
                     //   default to LittleEndian.
       ,              // Parity: Defaults to no parity
-      ,              // FlowControl: Defaults to
-                    //   no flow control.
+      BTH_UART_FLOW,  // FlowControl
       16,            // ReceiveBufferSize
       16,            // TransmitBufferSize
       "\\_SB.GDV0.URT0",  // ResourceSource:
@@ -164,24 +247,11 @@ Device(BTH0)
       115200,        // InitialBaudRate: in BPS
       ,              // BitsPerByte: default to 8 bits
       ,              // StopBits: Defaults to one bit
-      0x00,          // LinesInUse: 8 1-bit flags to
-                    //   declare enabled control lines.
-                    //   Raspberry Pi does not exposed
-                    //   HW control signals -> not supported.
-                    //   Optional bits:
-                    //   - Bit 7 (0x80) Request To Send (RTS)
-                    //   - Bit 6 (0x40) Clear To Send (CTS)
-                    //   - Bit 5 (0x20) Data Terminal Ready (DTR)
-                    //   - Bit 4 (0x10) Data Set Ready (DSR)
-                    //   - Bit 3 (0x08) Ring Indicator (RI)
-                    //   - Bit 2 (0x04) Data Carrier Detect (DTD)
-                    //   - Bit 1 (0x02) Reserved. Must be 0.
-                    //   - Bit 0 (0x01) Reserved. Must be 0.
+      BTH_UART_LINES, // LinesInUse
       ,              // IsBigEndian:
                     //   default to LittleEndian.
       ,              // Parity: Defaults to no parity
-      ,              // FlowControl: Defaults to
-                    //   no flow control.
+      BTH_UART_FLOW,  // FlowControl
       16,            // ReceiveBufferSize
       16,            // TransmitBufferSize
       "\\_SB.GDV0.URTM",  // ResourceSource:
