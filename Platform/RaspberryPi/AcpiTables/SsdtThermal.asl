@@ -12,12 +12,15 @@
 #include <IndustryStandard/Bcm2836.h>
 #include <IndustryStandard/Bcm2836Gpio.h>
 
-#include <IndustryStandard/Acpi.h>
+#include "AcpiTables.h"
 
 DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPITHFAN", 2)
 {
   External (\_SB_.EC00, DeviceObj)
   External (\_SB_.EC00.TZ00, DeviceObj)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  External (\_SB.PCRQ, MethodObj)
+#endif
 
   Scope (\_SB_.EC00)
   {
@@ -25,12 +28,6 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPITHFAN", 2)
     Name (GIOP, 0x2) //08 47 49 4f 50 0a 02 (value must be >1)
     Name (FTMP, 0x2)
     Name (FANX, 0)   // current fan speed
-
-    // opregion for EL3 trap to rpi mailbox
-    OperationRegion (FDBL, SystemMemory, 0xFF800080, 0x4)
-    Field (FDBL, DWordAcc, NoLock, Preserve) {
-      FSPD, 32
-    }
 
     // opregion for direct GPIO control of fan
     OperationRegion (GPIO, SystemMemory, GPIO_BASE_ADDRESS, 0x1000)
@@ -85,16 +82,22 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPITHFAN", 2)
         })
       }
       Method (_FSL, 1, Serialized) {
-        Store (Arg0, FANX)
-        if ( LEqual(GIOP, 0xFF)) {
-          Store (0x40000000+Arg0, FSPD) //change the fan state
+        if (LEqual (GIOP, 0xFF)) {
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+          If (LNot (\_SB.PCRQ (RPI_PCC_FAN_ID, One, Arg0))) {
+            Return ()
+          }
+#else
+          Return ()
+#endif
         } else {
           if (Arg0 == 0) {
             Store (1 << GIOP, GPC0) // off
           } else {
             Store (1 << GIOP, GPS0) // on
           }
-        }       
+        }
+        Store (Arg0, FANX)
       }
       Method (_FST) {
         Return ( 

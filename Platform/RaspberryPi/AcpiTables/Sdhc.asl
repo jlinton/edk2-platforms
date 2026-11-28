@@ -30,6 +30,33 @@ Device (SDC1)
   Name (_S2D, 0x1)
   Name (_S3D, 0x1)
   Name (_S4D, 0x1)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  Name (SRTE, 0x2) // Patched by ConfigDxe. Zero routes Wi-Fi to Arasan.
+  Name (WSTA, Zero)
+
+  Method (WREQ, 2, Serialized)
+  {
+    If (\_SB.PCRQ (RPI_PCC_WLAN_ID, Arg0, Zero)) {
+      Store (Arg1, WSTA)
+    }
+  }
+
+  PowerResource (WLAN, 0, 0)
+  {
+    Method (_STA, 0, NotSerialized) { Return (WSTA) }
+    Method (_ON, 0, Serialized) { WREQ (One, One) }
+    Method (_OFF, 0, Serialized) { WREQ (0x2, Zero) }
+  }
+
+  Method (_PR0, 0, NotSerialized)
+  {
+    If (LEqual (SRTE, Zero)) {
+      Return (Package () { WLAN })
+    }
+    Return (Package () {})
+  }
+  Name (_PR3, Package () {})
+#endif
   Method (_STA)
   {
     Return(0xf)

@@ -716,7 +716,13 @@ ApplyVariables (
       Status = mFwProtocol->SetGpioConfig (RPI_EXP_GPIO_SD_VOLT,
                                            RPI_EXP_GPIO_DIR_OUT, TRUE); //3.3v
       Status = mFwProtocol->SetClockState (RPI_MBOX_CLOCK_RATE_EMMC2, TRUE);
+#if RESIDENT_VPU
+      if (PcdGet32 (PcdSystemTableMode) == SYSTEM_TABLE_MODE_DT) {
+        Status = mFwProtocol->SetClockState (RPI_MBOX_CLOCK_RATE_EMMC, TRUE);
+      }
+#else
       Status = mFwProtocol->SetClockState (RPI_MBOX_CLOCK_RATE_EMMC, TRUE);
+#endif
     }
   } else {
     DEBUG ((DEBUG_ERROR, "Model Family %d not supported...\n", mModelFamily));
@@ -918,6 +924,9 @@ STATIC CONST AML_NAME_OP_REPLACE SsdtEmmcNameOpReplace[] = {
 };
 
 STATIC CONST AML_NAME_OP_REPLACE DsdtNameOpReplace[] = {
+#if RESIDENT_VPU
+  { "SRTE", PcdToken (PcdSdIsArasan) },
+#endif
   { "URIU", PcdToken (PcdUartInUse) },
   { "MUCR", PcdToken (PcdMiniUartClockRate) },
   { }
@@ -992,6 +1001,13 @@ HandleDynamicNamespace (
     }
     DEBUG ((DEBUG_ERROR, "Found namespace table not in table list.\n"));
     return FALSE;
+
+  case SIGNATURE_32 ('P', 'C', 'C', 'T'):
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+    return TRUE;
+#else
+    return FALSE;
+#endif
 
   case SIGNATURE_32 ('I', 'O', 'R', 'T'):
 #if (RPI_MODEL == 4) && EMMC2_LEGACY_DMA

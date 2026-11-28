@@ -126,7 +126,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       {
         Return (0xf)
       }
-#if (RPI_MODEL == 4)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
       Method (_CPC)
       {
         Return(CPCX)
@@ -144,7 +144,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       {
         Return (0xf)
       }
-#if (RPI_MODEL == 4)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
       Method (_CPC)
       {
         Return(CPCX)
@@ -163,7 +163,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       {
         Return (0xf)
       }
-#if (RPI_MODEL == 4)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
       Method (_CPC)
       {
         Return(CPCX)
@@ -182,7 +182,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       {
         Return (0xf)
       }
-#if (RPI_MODEL == 4)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
       Method (_CPC)
       {
         Return(CPCX)
@@ -310,6 +310,94 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
     }
 
 #if (RPI_MODEL == 4)
+#if RESIDENT_VPU
+#if PCC_NATIVE_TEST
+    // The AML operation region starts after the firmware-owned signature.
+#if PCC_FEDORA_TEST_LAYOUT
+    // Diagnostic layout for Fedora 7.2.11's pre-fix interpreter and handler.
+    OperationRegion (PREG, PCC, RPI_PCC_AML_ID, RPI_PCC_AML_BYTES)
+#else
+    OperationRegion (PREG, PCC, RPI_PCC_AML_ID, RPI_PCC_AML_BYTES - 4)
+#endif
+    Field (PREG, DWordAcc, NoLock, Preserve)
+    {
+#if PCC_FEDORA_TEST_LAYOUT
+      PSIG, 32,
+#endif
+      FLAG, 32,
+      PLEN, 32,
+      COMD, 32,
+      PDAT, 32,
+      PRSP, 32
+    }
+
+    Method (PCRQ, 3, Serialized)
+    {
+#if PCC_FEDORA_TEST_LAYOUT
+      Store (ToBuffer (0x50434300 | RPI_PCC_AML_ID), PSIG)
+#endif
+      Store (ToBuffer (One), FLAG)
+      Store (ToBuffer (12), PLEN)
+      Store (ToBuffer (Arg2), PDAT)
+      Store (ToBuffer ((Arg0 << 8) | Arg1), COMD)
+      Return (LEqual (PRSP, One))
+    }
+
+    Device (GED0)
+    {
+      Name (_HID, "ACPI0013")
+      Name (_UID, Zero)
+      Name (_CRS, ResourceTemplate () {
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { RPI_GED_IRQ }
+      })
+      OperationRegion (GDBL, SystemMemory, RPI_GED_DOORBELL, 4)
+      Field (GDBL, DWordAcc, NoLock, Preserve) { GBEL, 32 }
+
+      Method (_EVT, 1, Serialized)
+      {
+        If (LEqual (Arg0, RPI_GED_IRQ)) {
+          If (And (GBEL, RPI_GED_PENDING)) {
+            Notify (GED0, 0x80)
+          }
+        }
+      }
+    }
+#else
+    OperationRegion (PDBL, SystemMemory, RPI_PCC_DOORBELL, 4)
+    Field (PDBL, DWordAcc, NoLock, Preserve) { DBEL, 32 }
+
+    // Submit a firmware command for an AML-owned PCC subspace.
+    Method (PCRQ, 3, Serialized)
+    {
+      If (LOr (LLess (Arg0, RPI_PCC_FAN_ID), LGreater (Arg0, RPI_PCC_WLAN_ID))) {
+        Return (Zero)
+      }
+      Store (RPI_PCC_CPPC_BASE + Arg0 * RPI_PCC_STRIDE, Local0)
+      OperationRegion (PCSH, SystemMemory, Local0, RPI_PCC_BYTES)
+      Field (PCSH, WordAcc, NoLock, Preserve) {
+        PSIG, 32,
+        PCMD, 16,
+        PSTS, 16,
+        PDAT, 32
+      }
+
+      If (LOr (LNotEqual (PSIG, 0x50434300 | Arg0), LNot (And (PSTS, One)))) {
+        Return (Zero)
+      }
+      Store (Arg2, PDAT)
+      Store (Arg1, PCMD)
+      Store (Zero, PSTS)
+      Store (One, DBEL)
+      Store (100, Local1)
+      While (LAnd (Local1, LNot (And (PSTS, One)))) {
+        Sleep (10)
+        Decrement (Local1)
+      }
+      Return (LEqual (And (PSTS, 0x5), One))
+    }
+#endif
+#endif
+
     Device (ETH0)
     {
       Name (_HID, "BCM6E4E")
@@ -371,17 +459,8 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
     }
 
 
-    // Collaborative Processor Performace Control (CPPC)
-    // Define the system frequency and how the OSPM can alter
-    // the frequency at runtime. On the rpi the frequencies are
-    // controlled by the videocore firmware/mailbox interface
-    // but this interface isn't nativly PCC/etc so we use the ARM
-    // mailboxes (chapter 13 in the TRM) as triggers to trap
-    // to a secure state, and forward the request to the videocore
-    //
-    // funny enough, we could use this method for _PCT and simplify
-    // this even further (assuming OS's can deal with 'SystemMemory'
-    // PERF_CTRL).
+#if RESIDENT_VPU
+    // CPPC frequency requests and counters use the VPU PCC subspace.
     Name(CPCX, Package()
     {
       23, // Number of entries
@@ -394,7 +473,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       600,   // Lowest nonlinear Performance
       600,   // LowestPerformance
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Guaranteed Performance (optional)
-      ResourceTemplate() {Register(SystemMemory, 32, 0, 0xFF800080, 3)}, // Desired PerformanceRegister
+      ResourceTemplate() {Register(PCC,          32, 0,        0x8, 0)}, // Desired Performance register
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Minimum PerformanceRegister (optional)
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Maximum PerformanceRegister (optional)
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Perf ReductionToleranceRegister (optional)
@@ -402,7 +481,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Counter wrap around time (optional)
       ResourceTemplate() {Register(PCC,          32, 0,        0x0, 0)}, // Reference counter register (PPERF)
       ResourceTemplate() {Register(PCC,          32, 0,        0x4, 0)}, // Delivered counter register (APERF)
-      ResourceTemplate() {Register(SystemMemory, 32, 0, 0xFF800080, 3)}, // Performance limited register
+      ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Performance limited register (optional)
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Enable register (optional)
       0, // Autonomous  selection enable register (optional)
       ResourceTemplate() {Register(SystemMemory,  0, 0, 0, 0)}, // Autonomous activity window register (optional)
@@ -411,6 +490,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       600,  // lowest frequency
       1500, // nominal frequency
     })
+#endif
 
 #endif
 

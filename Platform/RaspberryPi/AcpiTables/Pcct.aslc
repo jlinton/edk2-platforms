@@ -19,13 +19,12 @@
 typedef struct {
   EFI_ACPI_6_3_PLATFORM_COMMUNICATION_CHANNEL_TABLE_HEADER    Header;
   EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC                          Subspace0;  // processor frequency
-  EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC                          Subspace1;  // fan control
+#if PCC_NATIVE_TEST
+  EFI_ACPI_6_3_PCCT_SUBSPACE_3_EXTENDED_PCC                    Subspace1;  // AML commands
+#endif
 } PI_PLATFORM_COMM_CHANNEL_TABLE;
 
 #pragma pack ()
-
-#define PCC_MEM_ADDR 0x1f0000 //same as DT base.. cause if we are using PCC, we probably aren't using DT
-#define DOORBELL_ADDR 0xFF800080
 
 PI_PLATFORM_COMM_CHANNEL_TABLE Pcct = {
   {
@@ -37,35 +36,46 @@ PI_PLATFORM_COMM_CHANNEL_TABLE Pcct = {
     //
     // PCCT specific fields
     //
+#if PCC_NATIVE_TEST
+    EFI_ACPI_6_3_PCCT_FLAGS_PLATFORM_INTERRUPT,
+#else
     0, // Header Flags (no interrupt)
+#endif
     0, // Reserved
   },
   {
     EFI_ACPI_6_3_PCCT_SUBSPACE_TYPE_GENERIC,
     sizeof(EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC),
     {},             //  Reserved[6]
-    PCC_MEM_ADDR,   //  BaseAddress
-    16,             //  AddressLength
-    { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 4, DOORBELL_ADDR }, //DoorbellRegister
+    RPI_PCC_CPPC_BASE,    // BaseAddress
+    RPI_PCC_BYTES,    // AddressLength
+    { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 4, RPI_PCC_DOORBELL }, //DoorbellRegister
     0,              // DoorbellPreserve
-    0x10000000,     // DoorbellWrite;
+    1,              // DoorbellWrite
     100,            // NominalLatency;
     0,              // MaximumPeriodicAccessRate;
     100,            // MinimumRequestTurnaroundTime;
   },
+#if PCC_NATIVE_TEST
   {
-    EFI_ACPI_6_3_PCCT_SUBSPACE_TYPE_GENERIC,
-    sizeof(EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC),
-    {},                //  Reserved[6]
-    PCC_MEM_ADDR + 0x80, //  BaseAddress
-    16,                //  AddressLength
-    { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 4, DOORBELL_ADDR }, //DoorbellRegister
-    0,                 // DoorbellPreserve
-    0x20000000,        // DoorbellWrite;
-    100,               // NominalLatency;
-    0,                 // MaximumPeriodicAccessRate;
-    100,               // MinimumRequestTurnaroundTime;
+    .Type = EFI_ACPI_6_3_PCCT_SUBSPACE_TYPE_3_EXTENDED_PCC,
+    .Length = sizeof (EFI_ACPI_6_3_PCCT_SUBSPACE_3_EXTENDED_PCC),
+    .PlatformInterrupt = RPI_PCC_IRQ,
+    .BaseAddress = RPI_PCC_AML_BASE,
+    .AddressLength = RPI_PCC_AML_BYTES,
+    .DoorbellRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_AML_DOORBELL },
+    .DoorbellWrite = 1,
+    .NominalLatency = 1000,
+    .PlatformInterruptAckRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_ACK },
+    .PlatformInterruptAckSet = 1,
+    .CommandCompleteCheckRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_AML_STATUS },
+    .CommandCompleteCheckMask = 1,
+    .CommandCompleteUpdateRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_AML_STATUS },
+    .ErrorStatusRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_AML_STATUS },
+    // The AML response carries command errors. The transport has no error bits.
+    .ErrorStatusMask = 0,
   },
+#endif
 };
 
 //

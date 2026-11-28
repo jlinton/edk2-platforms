@@ -16,6 +16,29 @@
 
 #include <IndustryStandard/Acpi.h>
 
+// Resident VPU PCC shared memory and ARM-to-VPU doorbell 2.
+#define RPI_PCC_CPPC_BASE  0x3B850000
+#define RPI_PCC_STRIDE     0x80
+#define RPI_PCC_FAN_ID     1
+#define RPI_PCC_WLAN_ID    2
+#define RPI_PCC_BT_ID      3
+#define RPI_PCC_DOORBELL   0xFE00B848
+#define RPI_PCC_BYTES      24
+
+// Extended initiator subspace for AML and its independent completion IRQ.
+#define RPI_PCC_AML_ID     1
+#define RPI_PCC_AML_BASE   0x3B850180
+#define RPI_PCC_AML_BYTES  24
+#define RPI_PCC_AML_STATUS 0x3B850198
+#define RPI_PCC_AML_DOORBELL 0xFE00B84C
+#define RPI_PCC_ACK        0xFE00B3F4
+#define RPI_PCC_IRQ        72
+
+// Generic Event Device doorbell, cleared by reading.
+#define RPI_GED_DOORBELL   0xFE00B844
+#define RPI_GED_IRQ        67
+#define RPI_GED_PENDING    4
+
 // The ASL compiler can't perform arithmetic on MEMORY32FIXED ()
 // parameters so you can't pass a constant like BASE + OFFSET.
 // We therefore define a macro that can perform arithmetic base
