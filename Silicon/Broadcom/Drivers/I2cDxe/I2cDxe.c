@@ -45,18 +45,8 @@ SetBusFrequency (
   IN OUT UINTN                       *BusClockHertz
  )
 {
-  UINTN                    I2cBase;
-  UINT64                   I2cClock;
-  BCM_I2C_MASTER           *I2c;
-
-  I2c = BCM_I2C_FROM_THIS (This);
-
-  I2cBase = I2c->ControllerBase;
-
   // depend on ConfigDxe? On the NXP this only sets the clock and resets the bus
-  // Here we are hardcoding the I2C clock until we have a need not to.
-  I2cClock = 50000;
-
+  // Here we are hardcoding the I2C clock (50000) until we have a need not to.
   return EFI_SUCCESS;
 }
 
@@ -84,11 +74,7 @@ StatusPoll(
   UINTN              Mask
     )
 {
-  UINTN              Retry;
-
-  Retry = 0;
   while ((MmioRead32 (I2cBase + BCM2835_I2C_S) & Mask) != Mask) {
-    Retry++;
   }
 }
 

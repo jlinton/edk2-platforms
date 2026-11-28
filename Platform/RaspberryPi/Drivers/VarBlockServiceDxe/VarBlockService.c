@@ -1350,11 +1350,6 @@ ValidateFvHeader (
 
   Checksum = CalculateSum16 ((UINT16*)FwVolHeader, FwVolHeader->HeaderLength);
   if (Checksum != 0) {
-    UINT16 Expected;
-
-    Expected =
-      (UINT16)(((UINTN)FwVolHeader->Checksum + 0x10000 - Checksum) & 0xffff);
-
     return EFI_NOT_FOUND;
   }
 
