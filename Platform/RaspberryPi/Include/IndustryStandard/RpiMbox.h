@@ -66,6 +66,9 @@
 #define RPI_MBOX_POWER_STATE_CCP2TX                           0x00000008
 //#define RPI_MBOX_POWER_STATE_???                           0x00000009
 #define RPI_MBOX_POWER_STATE_V3D                              0x00000010
+// Resident VPU firmware only: PCIe root complex and VL805. Requested before
+// the PCIe link is brought up.
+#define RPI_MBOX_POWER_STATE_PCIE                             0x00000020
 
 #define RPI_MBOX_GET_CLOCK_STATE                              0x00030001
 #define RPI_MBOX_GET_CLOCK_RATE                               0x00030002

@@ -18,6 +18,7 @@
 
 #include <IndustryStandard/Bcm2711.h>
 #include <IndustryStandard/Pci22.h>
+#include <IndustryStandard/RpiMbox.h>
 #include <Library/ArmLib.h>
 #include <Library/DebugLib.h>
 #include <Library/IoLib.h>
@@ -26,6 +27,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <PiDxe.h>
 #include <Protocol/PciHostBridgeResourceAllocation.h>
+#include <Protocol/RpiFirmware.h>
 
 STATIC
 UINT32
@@ -92,6 +94,26 @@ Bcm2711PciHostBridgeLibConstructor (
   DEBUG ((DEBUG_VERBOSE, "PCIe RootBridge constructor\n"));
 
   Timeout = 100;
+
+#if RESIDENT_VPU
+  {
+    //
+    // The resident VPU firmware leaves the PCIe block unclocked until it
+    // is asked for; without this the link below never comes up.
+    //
+    RASPBERRY_PI_FIRMWARE_PROTOCOL  *FwProtocol;
+    EFI_STATUS                      Status;
+
+    Status = gBS->LocateProtocol (&gRaspberryPiFirmwareProtocolGuid, NULL,
+                    (VOID **)&FwProtocol);
+    if (!EFI_ERROR (Status)) {
+      Status = FwProtocol->SetPowerState (RPI_MBOX_POWER_STATE_PCIE, TRUE, TRUE);
+    }
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "PCIe power request failed: %r\n", Status));
+    }
+  }
+#endif
 
   // Reset controller
   RMWRegister (PCIE_RGR1_SW_INIT_1, PCIE_RGR1_SW_INIT_1_INIT_MASK, 1);

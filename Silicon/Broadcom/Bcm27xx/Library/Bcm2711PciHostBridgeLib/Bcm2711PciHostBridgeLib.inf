@@ -34,6 +34,7 @@
   ArmPkg/ArmPkg.dec
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
+  Platform/RaspberryPi/RaspberryPi.dec
   Silicon/Broadcom/Bcm27xx/Bcm27xx.dec
 
 [LibraryClasses]
@@ -43,6 +44,12 @@
   MemoryAllocationLib
   PcdLib
   UefiBootServicesTableLib
+
+[Protocols]
+  gRaspberryPiFirmwareProtocolGuid                ## CONSUMES
+
+[Depex]
+  gRaspberryPiFirmwareProtocolGuid
 
 [FixedPcd]
   gBcm27xxTokenSpaceGuid.PcdBcm27xxPciRegBase
