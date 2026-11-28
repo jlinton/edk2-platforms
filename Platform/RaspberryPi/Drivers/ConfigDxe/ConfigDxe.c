@@ -994,6 +994,13 @@ HandleDynamicNamespace (
     return FALSE;
 
   case SIGNATURE_32 ('I', 'O', 'R', 'T'):
+#if (RPI_MODEL == 4) && EMMC2_LEGACY_DMA
+    // Legacy eMMC2 DMA reaches only the first GiB. Publish the IORT
+    // address limit so the OS can allocate bounce buffers in that range.
+    if (!PcdGet32 (PcdSdIsArasan) && PcdGet32 (PcdMmcEnableDma)) {
+      return TRUE;
+    }
+#endif
     // only enable the IORT on machines with >3G and no limit
     // to avoid problems with rhel/centos and other older OSs
     if (PcdGet32 (PcdRamLimitTo3GB) || !PcdGet32 (PcdRamMoreThan3GB)) {

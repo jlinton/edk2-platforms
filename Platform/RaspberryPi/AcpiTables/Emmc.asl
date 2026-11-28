@@ -32,7 +32,7 @@ DefinitionBlock (__FILE__, "SSDT", 2, "RPIFDN", "RPI4EMMC", 2)
         Return (^RBUF)
       }
 
-      // Translated DMA region for BCM2711 silicon revisions older than C0
+      // Legacy DMA route from the VideoCore bus into the first GiB of RAM.
       Name (DMTR, ResourceTemplate() {
         QWordMemory (ResourceProducer,
           ,
@@ -50,6 +50,13 @@ DefinitionBlock (__FILE__, "SSDT", 2, "RPIFDN", "RPI4EMMC", 2)
         )
       })
 
+#if EMMC2_LEGACY_DMA
+      // The resident boot chain uses the legacy eMMC2 DMA route on C0 too.
+      Method (_DMA, 0x0, Serialized)
+      {
+        Return (^DMTR)
+      }
+#else
       // Non translated DMA region for BCM2711 revisions C0 and newer
       Name (DMNT, ResourceTemplate() {
         QWordMemory (ResourceProducer,
@@ -84,6 +91,8 @@ DefinitionBlock (__FILE__, "SSDT", 2, "RPIFDN", "RPI4EMMC", 2)
           return (^DMTR);
         }
       }
+
+#endif
 
       // emmc2 Host Controller. (brcm,bcm2711-emmc2)
       Device (SDC3)
