@@ -430,6 +430,14 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       Method (_OFF, 0, NotSerialized) { PCOF (RPI_PCC_PCIE_ID, PCPM ()) }
     }
 
+    // Hardware error device: the OS reads the HEST error sources when it is
+    // notified.
+    Device (HED0)
+    {
+      Name (_HID, EISAID ("PNP0C33"))
+      Name (_UID, Zero)
+    }
+
     Device (GED0)
     {
       Name (_HID, "ACPI0013")
@@ -440,11 +448,33 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       OperationRegion (GDBL, SystemMemory, RPI_GED_DOORBELL, 4)
       Field (GDBL, DWordAcc, NoLock, Preserve) { GBEL, 32 }
 
+      // The VPU counts each kind of event before it rings the doorbell.
+      // A count that differs from the one handled last is a new event.
+      OperationRegion (GEVT, SystemMemory, RPI_GED_EVENTS, 8)
+      Field (GEVT, DWordAcc, NoLock, Preserve) {
+        ERRC, 32,   // hardware error records written
+        THMC, 32    // temperature changes
+      }
+      Name (ERRH, Zero)
+      Name (THMH, Zero)
+
       Method (_EVT, 1, Serialized)
       {
         If (LEqual (Arg0, RPI_GED_IRQ)) {
+          // Reading the doorbell clears it.
           If (And (GBEL, RPI_GED_PENDING)) {
-            Notify (GED0, 0x80)
+            Store (ERRC, Local0)
+            If (LNotEqual (Local0, ERRH)) {
+              Store (Local0, ERRH)
+              Notify (HED0, 0x80)
+            }
+            // The thermal zone is not polled: the OS reads the temperature
+            // when it is told that it changed.
+            Store (THMC, Local1)
+            If (LNotEqual (Local1, THMH)) {
+              Store (Local1, THMH)
+              Notify (\_SB.EC00.TZ00, 0x80)
+            }
           }
         }
       }
@@ -508,19 +538,66 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
         }
         Method (_SCP, 3) { }               // receive cooling policy from OS
 
-        Method (_CRT) { Return (3632) }    // (90C) Critical temp point (immediate power-off)
-        Method (_HOT) { Return (3582) }    // (85C) HOT state where OS should hibernate
+        Method (_CRT) { Return (3602) }    // (87C) Critical temp point; the VPU firmware cuts power at 88C
+        Method (_HOT) { Return (3592) }    // (86C) HOT state where OS should hibernate; above the VPU firmware's full throttle (85C)
         Method (_PSV) { Return (3532) }    // (80C) Passive cooling (CPU throttling) trip point
 
         // SSDT inserts _AC0/_AL0 @60C here, if a FAN is configured
 
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+        // No _TZP: the VPU raises a Generic Event Device event when the
+        // temperature has moved 1 C, and GED0._EVT notifies this zone.
+#else
         Name (_TZP, 10)                   //The OSPM must poll this device every 1 seconds
+#endif
         Name (_PSL, Package () { \_SB_.CPU0, \_SB_.CPU1, \_SB_.CPU2, \_SB_.CPU3 })
       }
     }
 
 
 #if RESIDENT_VPU
+    // Processor idle states: WFI, and a core power-down entered through
+    // PSCI CPU_SUSPEND. TF-A saves and restores the core as for a real
+    // power-down but nothing removes the core's power yet, so the second
+    // state saves nothing today: it is the framework for the VPU to gate
+    // the cluster. With every core in WFI the cluster draws 45 mW (600 MHz)
+    // to 111 mW (1500 MHz) more than powered off.
+    Name (PLPI, Package ()
+    {
+      0, // Version
+      0, // Level index
+      2, // Number of states
+      Package ()
+      {
+        1, // Minimum residency, us
+        1, // Worst-case wake-up latency, us
+        1, // Flags: enabled
+        0, // Architectural context lost: none
+        0, // Residency counter frequency
+        0, // Enabled parent state: none
+        // Entry method: the Arm FFH encoding of WFI
+        ResourceTemplate () { Register (FFixedHW, 0x20, 0x00, 0x00000000FFFFFFFF, 0x03) },
+        ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Residency counter
+        ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Usage counter
+        "WFI",
+      },
+      Package ()
+      {
+        100000, // Minimum residency, us: for long sleeps only
+        1000,  // Worst-case wake-up latency, us
+        1,     // Flags: enabled
+        1,     // Architectural context lost: core
+        0,     // Residency counter frequency
+        0,     // Enabled parent state: none
+        // Entry method: PSCI CPU_SUSPEND, power_state 0x00010002
+        // (power-down type, power level 0, state ID 2)
+        ResourceTemplate () { Register (FFixedHW, 0x20, 0x00, 0x0000000000010002, 0x03) },
+        ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Residency counter
+        ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Usage counter
+        "core power-down",
+      },
+    })
+
     // CPPC frequency requests and counters use the VPU PCC subspace.
     Name(CPCX, Package()
     {

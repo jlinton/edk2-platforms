@@ -38,6 +38,7 @@
   SpcrPl011.aslc
   Pptt.aslc
   Pcct.aslc
+  Hest.aslc
   SsdtThermal.asl
   Xhci.asl
   Pci.asl

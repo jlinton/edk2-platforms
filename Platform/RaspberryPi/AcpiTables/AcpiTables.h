@@ -64,6 +64,14 @@
 #define RPI_GED_DOORBELL   0xFE00B844
 #define RPI_GED_IRQ        67
 #define RPI_GED_PENDING    4
+// Event counts kept by the VPU, one 32-bit word per kind of event:
+// hardware error records, then temperature changes.
+#define RPI_GED_EVENTS     0x3B850210
+
+// Hardware error reports from the VPU (HEST generic error source): a cell
+// holding the address of the error status block, and the block's size.
+#define RPI_GHES_ADDRESS   0x3B850200
+#define RPI_GHES_BYTES     0x100
 
 // The ASL compiler can't perform arithmetic on MEMORY32FIXED ()
 // parameters so you can't pass a constant like BASE + OFFSET.

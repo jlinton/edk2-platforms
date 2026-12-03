@@ -1,0 +1,61 @@
+/** @file
+*  Hardware Error Source Table (HEST)
+*
+*  One generic error source: the resident VPU firmware. It writes a Generic
+*  Error Status Block into the memory named by the cell at RPI_GHES_ADDRESS
+*  and raises the Generic Event Device, whose _EVT notifies the hardware
+*  error device (see Dsdt.asl).
+*
+*  SPDX-License-Identifier: BSD-2-Clause-Patent
+*
+**/
+
+#include <IndustryStandard/Acpi.h>
+#include <Library/AcpiLib.h>
+#include <Library/PcdLib.h>
+
+#include "AcpiTables.h"
+
+#pragma pack (1)
+
+typedef struct {
+  EFI_ACPI_6_5_HARDWARE_ERROR_SOURCE_TABLE_HEADER         Header;
+  EFI_ACPI_6_5_GENERIC_HARDWARE_ERROR_SOURCE_STRUCTURE    Vpu;
+} RPI_HARDWARE_ERROR_SOURCE_TABLE;
+
+#pragma pack ()
+
+RPI_HARDWARE_ERROR_SOURCE_TABLE Hest = {
+  {
+    ACPI_HEADER (
+      EFI_ACPI_6_5_HARDWARE_ERROR_SOURCE_TABLE_SIGNATURE,
+      RPI_HARDWARE_ERROR_SOURCE_TABLE,
+      EFI_ACPI_6_5_HARDWARE_ERROR_SOURCE_TABLE_REVISION
+    ),
+    1, // ErrorSourceCount
+  },
+  {
+    .Type = EFI_ACPI_6_5_GENERIC_HARDWARE_ERROR,
+    .SourceId = 0,
+    .RelatedSourceId = 0xFFFF,
+    .Flags = 0,
+    .Enabled = 1,
+    .NumberOfRecordsToPreAllocate = 1,
+    .MaxSectionsPerRecord = 1,
+    .MaxRawDataLength = RPI_GHES_BYTES,
+    // A cell holding the status block's address, filled in by the VPU.
+    .ErrorStatusAddress = { EFI_ACPI_6_5_SYSTEM_MEMORY, 64, 0, EFI_ACPI_6_5_QWORD, RPI_GHES_ADDRESS },
+    .NotificationStructure = {
+      .Type = EFI_ACPI_6_5_HARDWARE_ERROR_NOTIFICATION_GSIV,
+      .Length = sizeof (EFI_ACPI_6_5_HARDWARE_ERROR_NOTIFICATION_STRUCTURE),
+      .Vector = RPI_GED_IRQ,
+    },
+    .ErrorStatusBlockLength = RPI_GHES_BYTES,
+  },
+};
+
+//
+// Reference the table being generated to prevent the optimizer from removing the
+// data structure from the executable
+//
+VOID* CONST ReferenceAcpiTable = &Hest;
