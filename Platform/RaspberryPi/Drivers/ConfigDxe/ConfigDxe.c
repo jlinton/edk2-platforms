@@ -712,6 +712,14 @@ ApplyVariables (
       GpioPinFuncSet (38, GPIO_FSEL_ALT3);
       GpioPinFuncSet (39, GPIO_FSEL_ALT3);
 
+      // Pull up CMD and DAT[3:0] so idle DAT1 does not assert SDIO IRQ.
+      GpioSetPull (34, GPIO_PULL_NONE); // SD1_CLK
+      GpioSetPull (35, GPIO_PULL_UP);   // SD1_CMD
+      GpioSetPull (36, GPIO_PULL_UP);   // SD1_DAT0
+      GpioSetPull (37, GPIO_PULL_UP);   // SD1_DAT1
+      GpioSetPull (38, GPIO_PULL_UP);   // SD1_DAT2
+      GpioSetPull (39, GPIO_PULL_UP);   // SD1_DAT3
+
       Status = mFwProtocol->SetPowerState (RPI_MBOX_POWER_STATE_SDHCI,
                                            TRUE, TRUE); //SD on with wait
       Status = mFwProtocol->SetGpioConfig (RPI_EXP_GPIO_SD_VOLT,
