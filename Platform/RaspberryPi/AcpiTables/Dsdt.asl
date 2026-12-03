@@ -131,6 +131,10 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       {
         Return(CPCX)
       }
+      Method (_LPI)
+      {
+        Return(PLPI)
+      }
       Name (_PSD, Package() {  //_PSD: Pstate dependency, all cores, same freq domain
         Package() {5, 0, 0, 0xFD, 4} // 5 entries, Revision 0, Domain 0, HW_ALL, 4 Procs
       })
@@ -148,6 +152,10 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       Method (_CPC)
       {
         Return(CPCX)
+      }
+      Method (_LPI)
+      {
+        Return(PLPI)
       }
       Name (_PSD, Package() { //_PSD: Pstate dependency, all cores, same freq domain
         Package() {5, 0, 0, 0xFD, 4} // 5 entries, Revision 0, Domain 0, HW_ALL, 4 Procs
@@ -168,6 +176,10 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       {
         Return(CPCX)
       }
+      Method (_LPI)
+      {
+        Return(PLPI)
+      }
       Name (_PSD, Package() { //_PSD: Pstate dependency, all cores, same freq domain
         Package() {5, 0, 0, 0xFD, 4} // 5 entries, Revision 0, Domain 0, HW_ALL, 4 Procs
       })
@@ -186,6 +198,10 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       Method (_CPC)
       {
         Return(CPCX)
+      }
+      Method (_LPI)
+      {
+        Return(PLPI)
       }
       Name (_PSD, Package() { //_PSD: Pstate dependency, all cores, same freq domain
         Package() {5, 0, 0, 0xFD, 4} // 5 entries, Revision 0, Domain 0, HW_ALL, 4 Procs
