@@ -15,6 +15,7 @@
 #include <Protocol/DevicePath.h>
 #include <Protocol/FirmwareVolumeBlock.h>
 #include <Protocol/RpiFirmware.h>
+#include <Protocol/RpiBootFlash.h>
 
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -27,6 +28,7 @@
 #include <Library/TimerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 
+#include <Guid/EventGroup.h>
 #include <Guid/VariableFormat.h>
 
 #include "VarBlockService.h"
@@ -101,6 +103,12 @@ EFI_FW_VOL_BLOCK_DEVICE mFvbDeviceTemplate = {
  * register reads that can be accomplished in 1US on a bcm2711.
  */
 #define SPI_CS_READS_PER_US 25
+#define SPI_FLASH_PAGE_SIZE 256
+#define SPI_FLASH_SECTOR_SIZE SIZE_4KB
+#define SPI_FLASH_STATUS_BUSY BIT0
+#define SPI_FLASH_STATUS_WEL  BIT1
+#define SPI_FLASH_PROGRAM_TIMEOUT_US 100000
+#define SPI_FLASH_ERASE_TIMEOUT_US   2000000
 
 STATIC
 VOID
@@ -153,11 +161,11 @@ DoSpiCommand (
      out_len     - bytes to write on the SPI from buffer
 
   Returns:
-     number of bytes read into buffer.
+     Number of bytes read into buffer, or -1 on a controller timeout.
 --*/
 {
-  int cur_byte;
-  UINT32 ret = 0;
+  UINTN cur_byte;
+  INT32 ret = 0;
 
   MmioWrite32 (mFvInstance->SpiBase + BCM2835_SPI_CS,
                BCM2835_SPI_CS_CLEAR_RX | BCM2835_SPI_CS_CLEAR_TX);
@@ -172,7 +180,7 @@ DoSpiCommand (
       if (loop == 0) {
         DEBUG ((DEBUG_ERROR, "Write timeout %X\n", MmioRead32 (mFvInstance->SpiBase+BCM2835_SPI_CS)));
         ret = -1;
-        break;
+        goto Done;
       }
     }
 
@@ -188,7 +196,7 @@ DoSpiCommand (
       if (loop == 0) {
         DEBUG ((DEBUG_ERROR, "Read timeout %X\n", MmioRead32 (mFvInstance->SpiBase+BCM2835_SPI_CS)));
         ret = -1;
-        break;
+        goto Done;
       }
     }
 
@@ -200,6 +208,7 @@ DoSpiCommand (
     }
   }
 
+Done:
   MmioWrite32 (mFvInstance->SpiBase + BCM2835_SPI_CS, 0);
 
   SpiDelay (1); //wait for /CS to settle
@@ -227,7 +236,9 @@ ReadDeviceId (VOID)
   UINT8 Buffer[32];
   Buffer[0] = 0x9F;
 
-  DoSpiCommand (Buffer, 3, 1);
+  if (DoSpiCommand (Buffer, 3, 1) != 3) {
+    return 0;
+  }
   DEBUG ((DEBUG_INFO, "ReadDeviceId %02X %02X %02X\n",
           Buffer[0], Buffer[1], Buffer[2]));
 
@@ -243,6 +254,7 @@ ReadDeviceId (VOID)
   return 0;
 }
 
+#endif
 
 STATIC
 INT32
@@ -277,6 +289,7 @@ ReadSpi (
   return ret;
 }
 
+#if ((RPI_MODEL == 4) && (SPI_VARIABLES))
 STATIC
 UINT32
 WalkFlashVolume (VOID)
@@ -304,6 +317,7 @@ WalkFlashVolume (VOID)
 {
   UINT32 total_data;
   UINT32 device_size;
+  UINT32 VolumeStart;
   UINT8 buffer[32];
 
   device_size = ReadDeviceId ();
@@ -311,7 +325,7 @@ WalkFlashVolume (VOID)
 
   for (total_data = 0; total_data < device_size; ) {
     UINT32 len;
-    if (ReadSpi (total_data, buffer, 24) == 24) {
+    if ((device_size - total_data >= 24) && (ReadSpi (total_data, buffer, 24) == 24)) {
       len = 0;
       len += (*(UINT8 *)&buffer[5]) << 16;
       len += (*(UINT8 *)&buffer[6]) << 8;
@@ -319,7 +333,7 @@ WalkFlashVolume (VOID)
 
       // round up to nearest 8 byte align
       len += 7;
-      len &= 0xFFFFF8;
+      len &= ~7U;
 
       buffer[24]=0;
       DEBUG ((DEBUG_INFO, "%X len=%d filename=%a \n", *(UINT32 *)buffer,
@@ -327,6 +341,10 @@ WalkFlashVolume (VOID)
       if (*(UINT32 *)buffer == 0xFFFFFFFF) {
         break;
       }
+      if (len + 8 > device_size - total_data) {
+        return 0;
+      }
+
       total_data += 8 + len;
     } else {
       DEBUG ((DEBUG_ERROR, "Didn't get correct amount of data from SPI, abort its use\n"));
@@ -336,14 +354,15 @@ WalkFlashVolume (VOID)
 
   DEBUG ((DEBUG_INFO, "First free sector at %X free space remaining %dK \n", total_data,(device_size-total_data)/1024));
   if ((device_size - total_data) > SIZE_128KB) {
-    //start at the next 4k page
-    total_data = (total_data + SIZE_4KB) & 0xFFFFE000;
-    DEBUG ((DEBUG_INFO, "Start of Fv at %X\n", total_data));
-  } else {
-    total_data = 0;
+    // Keep the legacy placement when the entire FV fits after the record chain.
+    VolumeStart = (total_data + SIZE_4KB) & 0xFFFFE000;
+    if ((VolumeStart > total_data) && (VolumeStart <= device_size - SIZE_128KB)) {
+      DEBUG ((DEBUG_INFO, "Start of Fv at %X\n", VolumeStart));
+      return VolumeStart;
+    }
   }
 
-  return total_data;
+  return 0;
 }
 
 
@@ -374,202 +393,497 @@ FlashRead (
 #endif
 
 STATIC
-VOID
-DisableSpiWp (VOID)
-/*++
-
-  Routine Description:
-     Sends SPI flash command to disable write protection
-
-  Arguments:
-
-  Returns:
-
---*/
+EFI_STATUS
+WaitForSpiStatus (
+  IN UINT8  Mask,
+  IN UINT8  Value,
+  IN UINT32 TimeoutUs
+  )
 {
-  UINT8 Buffer[32];
-  Buffer[0] = 0x06;
+  UINT8 Buffer[1];
+  UINT64 Start;
+  UINT64 TimeoutTicks;
 
-  DoSpiCommand (Buffer, 0, 1);
-}
+  TimeoutTicks = DivU64x32 (
+                   MultU64x32 (GetPerformanceCounterProperties (NULL, NULL), TimeoutUs),
+                   1000000
+                   );
+  Start = GetPerformanceCounter ();
+  do {
+    Buffer[0] = 0x05; // Read status register.
+    if (DoSpiCommand (Buffer, 1, 1) != 1) {
+      return EFI_DEVICE_ERROR;
+    }
 
-STATIC
-INT32
-ReadSpiStatus (VOID)
-/*++
+    if ((Buffer[0] & Mask) == Value) {
+      return EFI_SUCCESS;
+    }
 
-  Routine Description:
-     Sends SPI get status command
-  Arguments:
+  } while ((GetPerformanceCounter () - Start) < TimeoutTicks);
 
-  Returns:
-     Status of flash device
---*/
-{
-  UINT8 Buffer[32];
-  Buffer[0] = 0x05;
-
-  DoSpiCommand (Buffer, 1, 1);
-
-  return Buffer[0];
+  DEBUG ((DEBUG_ERROR, "SPI flash status timeout (mask %02x, expected %02x)\n", Mask, Value));
+  return EFI_DEVICE_ERROR;
 }
 
 
 STATIC
-VOID
-WriteSpi (
-    UINT32 Addr,
-    UINT8 *SrcBuffer,
-    UINT32 Len)
-/*++
-
-  Routine Description:
-     Writes Len bytes of SrcBuffer to SPI flash. The max write len is a single
-     256 byte block, but this routine deals with the case where its misaligned
-     across two flash blocks.
-
-  Arguments:
-     Addr       -  Flash device address
-     SrcBuffer  -  Buffer from which data is written to the SPI flash
-     Len        -  Number of bytes to write
-
-  Returns:
-     Nothing
---*/
+EFI_STATUS
+ModifySpi (
+  IN OUT UINT8 *Command,
+  IN     UINTN CommandSize,
+  IN     UINT32 TimeoutUs
+  )
 {
-  UINT8 Buffer[280];
-  UINTN loop;
-  int additional = 0;
+  EFI_STATUS Status;
+  UINT8 WriteEnable = 0x06;
 
-  if (Len > 256) Len = 256;
-
-  // check if request crosses boundary
-  if (((Addr + Len - 1) & 0xFFFFFF00) != (Addr & 0xFFFFFF00)) {
-    additional = (Addr + Len) & 0xFF;
-    Len -= additional;
+  // A previous command may still be busy after a timeout.
+  Status = WaitForSpiStatus (SPI_FLASH_STATUS_BUSY, 0, SPI_FLASH_ERASE_TIMEOUT_US);
+  if (EFI_ERROR (Status)) {
+    return Status;
   }
 
-  do {
+  if (DoSpiCommand (&WriteEnable, 0, 1) != 0) {
+    return EFI_DEVICE_ERROR;
+  }
 
-    DisableSpiWp ();
+  Status = WaitForSpiStatus (SPI_FLASH_STATUS_BUSY | SPI_FLASH_STATUS_WEL,
+                            SPI_FLASH_STATUS_WEL, SPI_FLASH_PROGRAM_TIMEOUT_US);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
-    loop = 1000 * SPI_CS_READS_PER_US;
-    while ((ReadSpiStatus () & 0x02) == 0) {
-      loop--;
-      if (loop == 0) {
-        DEBUG ((DEBUG_ERROR, "WEL not set, status %X\n", ReadSpiStatus ()));
-        break;
-      }
+  if (DoSpiCommand (Command, 0, CommandSize) != 0) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  return WaitForSpiStatus (SPI_FLASH_STATUS_BUSY | SPI_FLASH_STATUS_WEL, 0, TimeoutUs);
+}
+
+
+//
+// Program and verify each page fragment. Return the verified byte count even
+// when a later fragment fails.
+//
+STATIC
+EFI_STATUS
+ProgramSpi (
+  IN     UINT32      FlashAddress,
+  IN     CONST UINT8 *Buffer,
+  IN OUT UINTN       *NumBytes
+  )
+{
+  EFI_STATUS Status;
+  UINTN Length;
+  UINTN PageBytes;
+  UINT8 Command[4 + SPI_FLASH_PAGE_SIZE];
+
+  Length = *NumBytes;
+  *NumBytes = 0;
+
+  while (*NumBytes < Length) {
+    PageBytes = MIN (Length - *NumBytes, SPI_FLASH_PAGE_SIZE - (FlashAddress % SPI_FLASH_PAGE_SIZE));
+    Command[0] = 0x02; // Page program.
+    Command[1] = (UINT8)(FlashAddress >> 16);
+    Command[2] = (UINT8)(FlashAddress >> 8);
+    Command[3] = (UINT8)FlashAddress;
+    CopyMem (&Command[4], Buffer + *NumBytes, PageBytes);
+
+    Status = ModifySpi (Command, 4 + PageBytes, SPI_FLASH_PROGRAM_TIMEOUT_US);
+    if (EFI_ERROR (Status)) {
+      return Status;
     }
 
-    Buffer[0] = 0x02; //write len
-    Buffer[1] = (Addr >> 16) & 0xFF;
-    Buffer[2] = (Addr >> 8) & 0xFF;
-    Buffer[3] = Addr & 0xFF;
-
-    CopyMem (&Buffer[4], SrcBuffer, Len);
-
-    DoSpiCommand (Buffer, 0, 4+Len);
-
-    loop = Len * 30000 * SPI_CS_READS_PER_US;
-    while (ReadSpiStatus () & 0x3) {
-      loop--;
-      if (loop == 0) {
-        DEBUG ((DEBUG_ERROR, "Write still busy, continue\n"));
-        break;
-      }
+    if ((ReadSpi (FlashAddress, Command, PageBytes) != (INT32)PageBytes) ||
+        (CompareMem (Command, Buffer + *NumBytes, PageBytes) != 0)) {
+      DEBUG ((DEBUG_ERROR, "SPI flash program verification failed at %x\n", FlashAddress));
+      return EFI_DEVICE_ERROR;
     }
 
-    // deal with second block
-    if (additional) {
-      Addr += Len;
-      SrcBuffer += Len;
-      Len = additional;
-      additional = 0;
-    } else {
-      Len = 0;
-    }
+    FlashAddress += PageBytes;
+    *NumBytes += PageBytes;
+  }
 
-  } while (Len);
+  return EFI_SUCCESS;
 }
 
 
 STATIC
-VOID
-Erase4kSpi (
-    UINT32 Addr)
-/*++
-
-  Routine Description:
-     Erases a complete SPI flash page, which in this
-     case is 4k at the given address.
-
-  Arguments:
-     Addr       -  Flash device address
-
-  Returns:
-     Nothing
---*/
+EFI_STATUS
+EraseSpi (
+  IN     UINT32 FlashAddress,
+  IN OUT UINTN *NumBytes
+  )
 {
-  UINT8 Buffer[32];
-  int loop = 300000 * SPI_CS_READS_PER_US;
+  EFI_STATUS Status;
+  UINTN Length;
+  UINTN Offset;
+  UINTN Index;
+  UINT8 Buffer[SPI_FLASH_PAGE_SIZE];
 
-  DisableSpiWp ();
+  Length = *NumBytes;
+  *NumBytes = 0;
+  if (((FlashAddress % SPI_FLASH_SECTOR_SIZE) != 0) ||
+      ((Length % SPI_FLASH_SECTOR_SIZE) != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
 
-  Buffer[0] = 0x20; //erase 4k
-  Buffer[1] = (Addr >> 16) & 0xFF;
-  Buffer[2] = (Addr >> 8) & 0xFF;
-  Buffer[3] = Addr & 0xFF;
+  while (*NumBytes < Length) {
+    Buffer[0] = 0x20; // Sector erase.
+    Buffer[1] = (UINT8)(FlashAddress >> 16);
+    Buffer[2] = (UINT8)(FlashAddress >> 8);
+    Buffer[3] = (UINT8)FlashAddress;
+    Status = ModifySpi (Buffer, 4, SPI_FLASH_ERASE_TIMEOUT_US);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
 
-  DoSpiCommand (Buffer, 0, 4);
+    for (Offset = 0; Offset < SPI_FLASH_SECTOR_SIZE; Offset += sizeof (Buffer)) {
+      if (ReadSpi (FlashAddress + Offset, Buffer, sizeof (Buffer)) != sizeof (Buffer)) {
+        return EFI_DEVICE_ERROR;
+      }
 
-  while (ReadSpiStatus () & 0x3) {
-    loop--;
-    if (loop == 0) {
-      DEBUG ((DEBUG_ERROR, "Erase still busy \n"));
+      for (Index = 0; Index < sizeof (Buffer); Index++) {
+        if (Buffer[Index] != 0xff) {
+          DEBUG ((DEBUG_ERROR, "SPI flash erase verification failed at %x\n", FlashAddress));
+          return EFI_DEVICE_ERROR;
+        }
+      }
+    }
+
+    FlashAddress += SPI_FLASH_SECTOR_SIZE;
+    *NumBytes += SPI_FLASH_SECTOR_SIZE;
+  }
+
+  return EFI_SUCCESS;
+}
+
+
+
+#if (RPI_MODEL == 4) && SPI_VARIABLES
+STATIC BOOLEAN mBootFlashLocked;
+STATIC RASPBERRY_PI_BOOT_FLASH_PROTOCOL mBootFlash;
+
+STATIC
+VOID
+EFIAPI
+LockBootFlash (
+  IN EFI_EVENT Event,
+  IN VOID      *Context
+  )
+{
+  mBootFlashLocked = TRUE;
+  gBS->CloseEvent (Event);
+}
+
+#define BOOT_RECORD_MAGIC       0x55AAF00F
+#define BOOT_RECORD_MAGIC_MASK  0xFFFFF00F
+#define BOOT_RECORD_PADDING     0x55AAFEEF
+#define BOOT_RECORD_FILE        0x55AAF11F
+#define BOOT_RECORD_CHECKSUM    0x55AAF33F
+#define BOOT_RECORD_LZ4         0x55AAF44F
+
+typedef struct {
+  CONST UINT8 *Data;
+  UINTN        Length;
+} BOOT_FLASH_RECORD;
+
+STATIC
+EFI_STATUS
+ScanBootFlashRecords (
+  IN  CONST UINT8         *Image,
+  IN  UINTN               ImageSize,
+  IN  BOOLEAN             Stock,
+  OUT BOOT_FLASH_RECORD   *Hub,
+  OUT BOOT_FLASH_RECORD   *Mcu
+  )
+{
+  UINTN Offset;
+  UINT32 Magic;
+  UINTN Size;
+  BOOT_FLASH_RECORD *Record;
+  BOOLEAN HasBootMain;
+  BOOLEAN HasBootConfig;
+
+  HasBootMain = FALSE;
+  HasBootConfig = FALSE;
+  ZeroMem (Hub, sizeof (*Hub));
+  ZeroMem (Mcu, sizeof (*Mcu));
+
+  for (Offset = 0; ImageSize - Offset >= 8; Offset += 8 + Size) {
+    Magic = SwapBytes32 (ReadUnaligned32 ((CONST UINT32 *)(Image + Offset)));
+    Size = SwapBytes32 (ReadUnaligned32 ((CONST UINT32 *)(Image + Offset + 4)));
+    if (Stock && (Magic == MAX_UINT32) && (Size == MAX_UINT32)) {
+      return ((Offset != RPI_BOOT_FLASH_RECORD_SIZE) && HasBootMain && HasBootConfig &&
+              (Hub->Data != NULL) && (Mcu->Data != NULL)) ? EFI_SUCCESS : EFI_COMPROMISED_DATA;
+    }
+
+    if (((Magic & BOOT_RECORD_MAGIC_MASK) != BOOT_RECORD_MAGIC) ||
+        ((Offset == 0) != (Magic == BOOT_RECORD_MAGIC)) ||
+        (Size == 0) || (Size > ImageSize - Offset - 8)) {
+      return EFI_COMPROMISED_DATA;
+    }
+
+    Record = NULL;
+    if ((Size >= 16) &&
+        ((Magic == BOOT_RECORD_FILE) || (Magic == BOOT_RECORD_CHECKSUM) ||
+         (Magic == BOOT_RECORD_LZ4))) {
+      if (CompareMem (Image + Offset + 8, "vl805hub.bin", 12) == 0) {
+        Record = Hub;
+      } else if (CompareMem (Image + Offset + 8, "vl805mcu.bin", 12) == 0) {
+        Record = Mcu;
+      } else if (CompareMem (Image + Offset + 8, "bootmain", sizeof ("bootmain")) == 0) {
+        HasBootMain = TRUE;
+      } else if (CompareMem (Image + Offset + 8, "bootconf.txt", 12) == 0) {
+        HasBootConfig = TRUE;
+      }
+    }
+
+    Size = ALIGN_VALUE (Size, 8);
+    if (Size > ImageSize - Offset - 8) {
+      return EFI_COMPROMISED_DATA;
+    }
+
+    if (Record != NULL) {
+      if (Record->Data != NULL) {
+        return EFI_COMPROMISED_DATA;
+      }
+
+      Record->Data = Image + Offset;
+      Record->Length = 8 + Size;
+    }
+  }
+
+  return (!Stock && (Offset == ImageSize)) ? EFI_SUCCESS : EFI_COMPROMISED_DATA;
+}
+
+
+STATIC
+BOOLEAN
+CanMigrateBootFlash (
+  VOID
+  )
+{
+  UINT8             *Image;
+  BOOT_FLASH_RECORD Hub;
+  BOOT_FLASH_RECORD Mcu;
+  BOOLEAN           Supported;
+
+  Image = AllocatePool (RPI_BOOT_FLASH_RESERVED_OFFSET);
+  if (Image == NULL) {
+    return FALSE;
+  }
+
+  GpioPinFuncSet (40, GPIO_FSEL_ALT4);
+  GpioPinFuncSet (41, GPIO_FSEL_ALT4);
+  Supported = (ReadDeviceId () == RPI_BOOT_FLASH_IMAGE_SIZE) &&
+              (ReadSpi (0, Image, RPI_BOOT_FLASH_RESERVED_OFFSET) == RPI_BOOT_FLASH_RESERVED_OFFSET) &&
+              !EFI_ERROR (ScanBootFlashRecords (Image, RPI_BOOT_FLASH_RESERVED_OFFSET, TRUE, &Hub, &Mcu));
+  GpioPinFuncSet (40, GPIO_FSEL_ALT0);
+  GpioPinFuncSet (41, GPIO_FSEL_ALT0);
+  FreePool (Image);
+  return Supported;
+}
+
+
+STATIC
+EFI_STATUS
+EFIAPI
+ValidateBootFlashImage (
+  IN CONST UINT8 *Image,
+  IN UINTN       ImageSize
+  )
+{
+  EFI_STATUS Status;
+  BOOT_FLASH_RECORD Hub;
+  BOOT_FLASH_RECORD Mcu;
+
+  if ((Image == NULL) || (ImageSize < 16) ||
+      (ImageSize >= RPI_BOOT_FLASH_RECORD_SIZE) || ((ImageSize % 8) != 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (mBootFlashLocked) {
+    return EFI_ACCESS_DENIED;
+  }
+
+  if ((mFvInstance->FvLength != SIZE_128KB) ||
+      (mFvInstance->FlashOffset != (mBootFlash.Migration ? 0 : RPI_BOOT_FLASH_VAR_OFFSET))) {
+    return EFI_UNSUPPORTED;
+  }
+
+  Status = ScanBootFlashRecords (Image, ImageSize, FALSE, &Hub, &Mcu);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  // The two installed VL805 records are copied into the new image verbatim.
+  return ((Hub.Data == NULL) && (Mcu.Data == NULL)) ? EFI_SUCCESS : EFI_COMPROMISED_DATA;
+}
+
+
+STATIC
+EFI_STATUS
+ReplaceBootFlashSector (
+  IN UINT32      Offset,
+  IN CONST UINT8 *Data
+  )
+{
+  UINTN Length;
+  UINTN Index;
+  EFI_STATUS Status;
+
+  Length = SPI_FLASH_SECTOR_SIZE;
+  Status = EraseSpi (Offset, &Length);
+  if (!EFI_ERROR (Status)) {
+    for (Index = 0; (Index < Length) && (Data[Index] == MAX_UINT8); Index++) {
+    }
+
+    if (Index != Length) {
+      Status = ProgramSpi (Offset, Data, &Length);
+    }
+  }
+
+  return Status;
+}
+
+
+//
+// Update the resident record chain. A stock migration also installs the
+// erased end marker and moves the running variable volume into the new layout.
+//
+STATIC
+EFI_STATUS
+EFIAPI
+UpdateBootFlash (
+  IN CONST UINT8 *Image,
+  IN UINTN       ImageSize
+  )
+{
+  EFI_STATUS Status;
+  UINT8 *Original;
+  UINT8 *Packed;
+  UINTN Offset;
+  UINTN RestoreOffset;
+  UINTN Padding;
+  UINTN ChangedSectors;
+  UINTN FlashSize;
+  UINTN BootSize;
+  UINTN Position;
+  BOOLEAN Touched[RPI_BOOT_FLASH_RESERVED_OFFSET / SPI_FLASH_SECTOR_SIZE];
+  BOOT_FLASH_RECORD Hub;
+  BOOT_FLASH_RECORD Mcu;
+
+  Status = ValidateBootFlashImage (Image, ImageSize);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  FlashSize = mBootFlash.Migration ? RPI_BOOT_FLASH_RESERVED_OFFSET : RPI_BOOT_FLASH_RECORD_SIZE;
+  BootSize = mBootFlash.Migration ? RPI_BOOT_FLASH_VAR_OFFSET : FlashSize;
+  Original = AllocatePool (2 * FlashSize);
+  if (Original == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Packed = Original + FlashSize;
+
+  GpioPinFuncSet (40, GPIO_FSEL_ALT4);
+  GpioPinFuncSet (41, GPIO_FSEL_ALT4);
+
+  if (ReadDeviceId () != RPI_BOOT_FLASH_IMAGE_SIZE) {
+    Status = EFI_UNSUPPORTED;
+    goto Done;
+  }
+
+  if (ReadSpi (0, Original, FlashSize) != (INT32)FlashSize) {
+    Status = EFI_DEVICE_ERROR;
+    goto Done;
+  }
+
+  Status = ScanBootFlashRecords (Original, FlashSize, mBootFlash.Migration, &Hub, &Mcu);
+  if (EFI_ERROR (Status) || (Hub.Data == NULL) || (Mcu.Data == NULL)) {
+    Status = EFI_COMPROMISED_DATA;
+    goto Done;
+  }
+
+  Padding = RPI_BOOT_FLASH_RECORD_SIZE - ImageSize;
+  if (Hub.Length + Mcu.Length + 16 > Padding) {
+    Status = EFI_BAD_BUFFER_SIZE;
+    goto Done;
+  }
+
+  CopyMem (Packed, Image, ImageSize);
+  CopyMem (Packed + ImageSize, Hub.Data, Hub.Length);
+  CopyMem (Packed + ImageSize + Hub.Length, Mcu.Data, Mcu.Length);
+  Offset = ImageSize + Hub.Length + Mcu.Length;
+  Padding = RPI_BOOT_FLASH_RECORD_SIZE - Offset;
+  WriteUnaligned32 ((UINT32 *)(Packed + Offset), SwapBytes32 (BOOT_RECORD_PADDING));
+  WriteUnaligned32 ((UINT32 *)(Packed + Offset + 4), SwapBytes32 ((UINT32)(Padding - 8)));
+  SetMem (Packed + Offset + 8, Padding - 8, 0xff);
+
+  if (mBootFlash.Migration) {
+    SetMem (Packed + RPI_BOOT_FLASH_RECORD_SIZE, FlashSize - RPI_BOOT_FLASH_RECORD_SIZE, MAX_UINT8);
+    CopyMem (Packed + RPI_BOOT_FLASH_VAR_OFFSET, mFvInstance->VolumeHeader, mFvInstance->FvLength);
+  }
+
+  //
+  // Finish the boot chain and end marker before reclaiming the old tail.
+  // Write each range in reverse order, so its header is committed last.
+  //
+  ZeroMem (Touched, sizeof (Touched));
+  ChangedSectors = 0;
+  for (Position = 0; Position < FlashSize; Position += SPI_FLASH_SECTOR_SIZE) {
+    Offset = (Position < BootSize) ? BootSize - Position : FlashSize - (Position - BootSize);
+    Offset -= SPI_FLASH_SECTOR_SIZE;
+    if (CompareMem (Original + Offset, Packed + Offset, SPI_FLASH_SECTOR_SIZE) == 0) {
+      continue;
+    }
+
+    Touched[Offset / SPI_FLASH_SECTOR_SIZE] = TRUE;
+    Status = ReplaceBootFlashSector (Offset, Packed + Offset);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "Boot EEPROM update failed at %x: %r\n", (UINT32)Offset, Status));
       break;
     }
+
+    ChangedSectors++;
   }
-}
 
-STATIC
-VOID
-FlashWrite (
-  IN     UINTN Address,
-  IN     UINT8 *Buffer,
-  IN     UINTN NumBytes
-  )
-/*++
-
-  Routine Description:
-     Writes Len bytes of SrcBuffer to flash variable storage. This routine breaks
-     the writes into blocks <= 256 bytes, which is the max that can be written with
-     the SPI flash commands we are using.
-
-  Arguments:
-     Address  - Variable store offset
-     Buffer   - data buffer to write
-     NumBytes - bytes in buffer to write
-
-  Returns:
-
---*/
-{
-  UINTN Off=Address;
-
-  while (NumBytes>0) {
-    int write_bytes = NumBytes;
-    if (write_bytes > 256) {
-      write_bytes = 256;
+  if (EFI_ERROR (Status)) {
+    for (RestoreOffset = FlashSize; RestoreOffset != 0;) {
+      RestoreOffset -= SPI_FLASH_SECTOR_SIZE;
+      if (Touched[RestoreOffset / SPI_FLASH_SECTOR_SIZE] &&
+          EFI_ERROR (ReplaceBootFlashSector (RestoreOffset, Original + RestoreOffset))) {
+        DEBUG ((DEBUG_ERROR, "Boot EEPROM rollback failed at %x\n", (UINT32)RestoreOffset));
+        Status = EFI_ABORTED;
+      }
     }
-    WriteSpi (mFvInstance->FlashOffset + Off, Buffer, write_bytes);
+  } else {
+    if (mBootFlash.Migration) {
+      // Subsequent FMP status writes must go to the migrated variable store.
+      mFvInstance->FlashOffset = RPI_BOOT_FLASH_VAR_OFFSET;
+      mFvInstance->Dirty = FALSE;
+    }
 
-    Off += write_bytes;
-    Buffer += write_bytes;
-    NumBytes -= write_bytes;
+    mBootFlash.UpdateApplied = TRUE;
+    DEBUG ((DEBUG_INFO, "Boot EEPROM update verified %u changed sectors\n", (UINT32)ChangedSectors));
   }
+
+Done:
+  GpioPinFuncSet (40, GPIO_FSEL_ALT0);
+  GpioPinFuncSet (41, GPIO_FSEL_ALT0);
+  FreePool (Original);
+  return Status;
 }
 
+STATIC RASPBERRY_PI_BOOT_FLASH_PROTOCOL mBootFlash = {
+  ValidateBootFlashImage,
+  UpdateBootFlash,
+  !RESIDENT_VPU,
+  FALSE
+};
+#endif
 
 EFI_STATUS
 VarStoreWrite (
@@ -578,18 +892,20 @@ VarStoreWrite (
   IN     UINT8 *Buffer
   )
 {
+  EFI_STATUS Status;
 
-  if (Address<mFvInstance->FvBase) {
+  if ((Address < mFvInstance->FvBase) ||
+      (Address - mFvInstance->FvBase > mFvInstance->FvLength) ||
+      (*NumBytes > mFvInstance->FvLength - (Address - mFvInstance->FvBase))) {
     return EFI_INVALID_PARAMETER;
   }
 
-  CopyMem ((VOID*)Address, Buffer, *NumBytes);
-
+  Status = EFI_SUCCESS;
   if (mFvInstance->FlashOffset) {
     GpioPinFuncSet (40, GPIO_FSEL_ALT4);
     GpioPinFuncSet (41, GPIO_FSEL_ALT4);
 
-    FlashWrite (Address-mFvInstance->FvBase, Buffer, *NumBytes);
+    Status = ProgramSpi (mFvInstance->FlashOffset + Address - mFvInstance->FvBase, Buffer, NumBytes);
 
     GpioPinFuncSet (40, GPIO_FSEL_ALT0);
     GpioPinFuncSet (41, GPIO_FSEL_ALT0);
@@ -597,30 +913,8 @@ VarStoreWrite (
     mFvInstance->Dirty = TRUE;
   }
 
-  return EFI_SUCCESS;
-}
-
-EFI_STATUS
-FlashErase (
-  IN UINTN Address,
-  IN UINTN LbaLength
-  )
-
-{
-  UINTN Off=Address;
-
-  while (LbaLength>0) {
-    int erase_bytes = LbaLength;
-    if (erase_bytes > 4096) {
-      erase_bytes = 4096;
-    }
-    Erase4kSpi (mFvInstance->FlashOffset + Off);
-
-    Off += erase_bytes;
-    LbaLength -= erase_bytes;
-  }
-
-  return EFI_SUCCESS;
+  CopyMem ((VOID *)Address, Buffer, *NumBytes);
+  return Status;
 }
 
 
@@ -630,16 +924,20 @@ VarStoreErase (
   IN UINTN LbaLength
   )
 {
-  if (Address<mFvInstance->FvBase) {
+  EFI_STATUS Status;
+
+  if ((Address < mFvInstance->FvBase) ||
+      (Address - mFvInstance->FvBase > mFvInstance->FvLength) ||
+      (LbaLength > mFvInstance->FvLength - (Address - mFvInstance->FvBase))) {
     return EFI_INVALID_PARAMETER;
   }
-  SetMem ((VOID*)Address, LbaLength, 0xff);
 
+  Status = EFI_SUCCESS;
   if (mFvInstance->FlashOffset) {
     GpioPinFuncSet (40, GPIO_FSEL_ALT4);
     GpioPinFuncSet (41, GPIO_FSEL_ALT4);
 
-    FlashErase (Address-mFvInstance->FvBase, LbaLength);
+    Status = EraseSpi (mFvInstance->FlashOffset + Address - mFvInstance->FvBase, &LbaLength);
 
     GpioPinFuncSet (40, GPIO_FSEL_ALT0);
     GpioPinFuncSet (41, GPIO_FSEL_ALT0);
@@ -647,7 +945,8 @@ VarStoreErase (
     mFvInstance->Dirty = TRUE;
   }
 
-  return EFI_SUCCESS;
+  SetMem ((VOID *)Address, LbaLength, 0xff);
+  return Status;
 }
 
 
@@ -917,21 +1216,29 @@ FvbSetVolumeAttributes (
 
   *AttribPtr = (*AttribPtr) & (0xFFFFFFFF & (~EFI_FVB2_STATUS));
   *AttribPtr = (*AttribPtr) | NewStatus;
-  *Attributes = *AttribPtr;
 
   if (mFvInstance->FlashOffset) {
+    EFI_STATUS Status;
+    UINTN Length = SIZE_4KB;
+
     GpioPinFuncSet (40, GPIO_FSEL_ALT4);
     GpioPinFuncSet (41, GPIO_FSEL_ALT4);
 
-    FlashErase (0, 0x1000);
-    FlashWrite (0, (UINT8*)mFvInstance->VolumeHeader, 0x1000);
+    Status = EraseSpi (mFvInstance->FlashOffset, &Length);
+    if (!EFI_ERROR (Status)) {
+      Status = ProgramSpi (mFvInstance->FlashOffset, (UINT8 *)mFvInstance->VolumeHeader, &Length);
+    }
 
     GpioPinFuncSet (40, GPIO_FSEL_ALT0);
     GpioPinFuncSet (41, GPIO_FSEL_ALT0);
 
+    if (EFI_ERROR (Status)) {
+      *AttribPtr = OldAttributes;
+      return Status;
+    }
   }
 
-
+  *Attributes = *AttribPtr;
   return EFI_SUCCESS;
 }
 
@@ -1203,7 +1510,7 @@ FvbProtocolWrite (
   }
 
   // forces this write to split
-  if (LbaLength < (*NumBytes + Offset)) {
+  if (*NumBytes > LbaLength - Offset) {
     *NumBytes = (UINT32)(LbaLength - Offset);
     Status = EFI_BAD_BUFFER_SIZE;
   }
@@ -1339,6 +1646,8 @@ ValidateFvHeader (
   if ((FwVolHeader->Revision != EFI_FVH_REVISION) ||
       (FwVolHeader->Signature != EFI_FVH_SIGNATURE) ||
       (FwVolHeader->FvLength == ((UINTN)-1)) ||
+      (FwVolHeader->HeaderLength < sizeof (EFI_FIRMWARE_VOLUME_HEADER)) ||
+      (FwVolHeader->HeaderLength > sizeof (EFI_FIRMWARE_VOLUME_HEADER) * 2) ||
       ((FwVolHeader->HeaderLength & 0x01) != 0)
       ) {
     return EFI_NOT_FOUND;
@@ -1472,24 +1781,43 @@ FvbInitialize (
   mFvInstance->FlashOffset = WalkFlashVolume ();
 
   if (mFvInstance->FlashOffset) {
-    if (FlashRead (0, (UINT8*)SpiBuffer, sizeof (EFI_FIRMWARE_VOLUME_HEADER)*2)
-        != sizeof (EFI_FIRMWARE_VOLUME_HEADER) * 2) {
-      DEBUG ((DEBUG_ERROR, "Unable to read data from SPI\n"));
-      mFvInstance->FlashOffset = 0;
-    } else  {
+    Status = EFI_DEVICE_ERROR;
+    if (FlashRead (0, (UINT8 *)SpiBuffer, sizeof (SpiBuffer)) == sizeof (SpiBuffer)) {
       Status = ValidateFvHeader (SpiBuffer);
-      if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_INFO, "Invalid header on SPI, recreate volume\n"));
-        FlashErase (0, Length);
-        FlashWrite (0, (UINT8*)BaseAddress, Length);
-      }
+      if (EFI_ERROR (Status) && (RESIDENT_VPU || !PcdGetBool (PcdCapsuleOnDiskSupport))) {
+        UINTN TransferLength = Length;
 
-      // read the entire varstore...
-      if (FlashRead (0, (UINT8*)BaseAddress, Length) != Length) {
-        DEBUG ((DEBUG_ERROR, "Failed to read entire flash region\n"));
+        DEBUG ((DEBUG_INFO, "Invalid header on SPI, recreate volume\n"));
+        Status = EraseSpi (mFvInstance->FlashOffset, &TransferLength);
+        if (!EFI_ERROR (Status)) {
+          Status = ProgramSpi (mFvInstance->FlashOffset, (UINT8 *)BaseAddress, &TransferLength);
+        }
+      } else if (!EFI_ERROR (Status)) {
+        UINT8 *FlashVolume = AllocatePool (Length);
+        Status = EFI_OUT_OF_RESOURCES;
+        if (FlashVolume != NULL) {
+          Status = EFI_DEVICE_ERROR;
+          if (FlashRead (0, FlashVolume, Length) == (INT32)Length) {
+            CopyMem ((VOID *)BaseAddress, FlashVolume, Length);
+            Status = EFI_SUCCESS;
+          }
+
+          FreePool (FlashVolume);
+        }
       }
     }
+
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "Unable to initialize SPI-backed variables: %r\n", Status));
+      mFvInstance->FlashOffset = 0;
+    }
   }
+  if (!RESIDENT_VPU && PcdGetBool (PcdCapsuleOnDiskSupport)) {
+    // The stock build can read a legacy store but defers SPI writes until
+    // the authenticated migration has installed the new layout.
+    mFvInstance->FlashOffset = 0;
+  }
+
   GpioPinFuncSet (40, GPIO_FSEL_ALT0);
   GpioPinFuncSet (41, GPIO_FSEL_ALT0);
 #endif
@@ -1591,6 +1919,24 @@ FvbInitialize (
   // Module type specific hook.
   //
   InstallProtocolInterfaces (FvbDevice);
+#if (RPI_MODEL == 4) && SPI_VARIABLES
+  if (PcdGetBool (PcdCapsuleOnDiskSupport) && (mFvInstance->FvLength == SIZE_128KB) &&
+      (mBootFlash.Migration ? CanMigrateBootFlash () : (mFvInstance->FlashOffset == RPI_BOOT_FLASH_VAR_OFFSET))) {
+    EFI_EVENT LockEvent;
+
+    Status = gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, LockBootFlash, NULL,
+                                &gEfiEndOfDxeEventGroupGuid, &LockEvent);
+    if (!EFI_ERROR (Status)) {
+      Status = gBS->InstallProtocolInterface (&ImageHandle, &gRaspberryPiBootFlashProtocolGuid,
+                                             EFI_NATIVE_INTERFACE, &mBootFlash);
+      if (EFI_ERROR (Status)) {
+        gBS->CloseEvent (LockEvent);
+      }
+    }
+
+    ASSERT_EFI_ERROR (Status);
+  }
+#endif
 
   //
   // Set several PCD values to point to flash.

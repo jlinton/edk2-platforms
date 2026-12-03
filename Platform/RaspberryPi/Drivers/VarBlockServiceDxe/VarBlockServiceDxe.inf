@@ -58,6 +58,7 @@
   gEdkiiNvVarStoreFormattedGuid			## PRODUCES ## PROTOCOL
   gEfiEventVirtualAddressChangeGuid
   gEfiEventReadyToBootGuid
+  gEfiEndOfDxeEventGroupGuid
 
 [Protocols]
   gEfiSimpleFileSystemProtocolGuid
@@ -67,6 +68,7 @@
   gEfiDevicePathProtocolGuid                    # PROTOCOL SOMETIMES_PRODUCED
   gEfiResetNotificationProtocolGuid
   gRaspberryPiFirmwareProtocolGuid              ## CONSUMES
+  gRaspberryPiBootFlashProtocolGuid             ## SOMETIMES_PRODUCES
 
 [FixedPcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableSize
@@ -81,6 +83,7 @@
   gArmTokenSpaceGuid.PcdFdSize
 
 [Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleOnDiskSupport
   gBcm283xTokenSpaceGuid.PcdBcm283xRegistersAddress
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwWorkingBase
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareBase
