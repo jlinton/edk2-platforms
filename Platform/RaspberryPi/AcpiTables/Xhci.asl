@@ -28,6 +28,9 @@
 
 DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4XHCI", 2)
 {
+#if RESIDENT_VPU
+  External (\_SB.PCIP, PowerResObj)
+#endif
   Scope (\_SB_)
   {
 
@@ -93,6 +96,12 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4XHCI", 2)
         Name (_HID, "PNP0D10")      // _HID: Hardware ID
         Name (_UID, 0x0)            // _UID: Unique ID
         Name (_CCA, 0x0)            // _CCA: Cache Coherency Attribute
+#if RESIDENT_VPU
+        // PCIe is hidden behind this device: the firmware powers the bus
+        // and puts its configuration back on the way up.
+        Name (_PR0, Package () { \_SB.PCIP })
+        Name (_PR3, Package () {})
+#endif
 
         Method (_CRS, 0, Serialized) { // _CRS: Current Resource Settings
             Name (RBUF, ResourceTemplate () {

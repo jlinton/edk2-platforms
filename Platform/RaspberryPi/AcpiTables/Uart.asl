@@ -15,7 +15,7 @@
 
 #include "AcpiTables.h"
 
-#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+#if (RPI_MODEL == 4) && RESIDENT_VPU
 #define BTH_UART_LINES 0xC0  // RTS and CTS
 #define BTH_UART_FLOW FlowControlHardware
 #else
@@ -70,7 +70,7 @@ Device (URTM)
   Name (_CID, "BCM2836")
   Name (_UID, 0x0)
   Name (_CCA, 0x0)
-#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+#if (RPI_MODEL == 4) && RESIDENT_VPU
   // ACPI supplies the input frequency. The UART needs its AUX gate too.
   OperationRegion (AUXE, SystemMemory, BCM2836_SOC_REGISTERS + BCM2836_AUX_ENABLES_OFFSET, 4)
   Field (AUXE, DWordAcc, NoLock, Preserve) { MUEN, 1 }
@@ -149,7 +149,7 @@ Device(BTH0)
   Name (_HID, "BCM2EA6")
   Name (_CID, "BCM2EA6")
 
-#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+#if (RPI_MODEL == 4) && RESIDENT_VPU
   Name (BTST, Zero)
 
   // Power the mini UART before accessing its flow-control registers.

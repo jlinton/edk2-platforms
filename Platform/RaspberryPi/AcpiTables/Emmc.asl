@@ -14,6 +14,12 @@
 
 DefinitionBlock (__FILE__, "SSDT", 2, "RPIFDN", "RPI4EMMC", 2)
 {
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  External (\_SB.PCRQ, MethodObj)
+  External (\_SB.PCQS, MethodObj)
+  External (\_SB.PCOK, MethodObj)
+  External (\_SB.PCOF, MethodObj)
+#endif
   Scope (\_SB_)
   {
 #if (RPI_MODEL == 4)
@@ -105,6 +111,12 @@ DefinitionBlock (__FILE__, "SSDT", 2, "RPIFDN", "RPI4EMMC", 2)
         Name (_S3D, 0x1)
         Name (_S4D, 0x1)
         Name (SDMA, 0x2)
+#if RESIDENT_VPU
+        // The card's supply and the controller's base clock.
+        RPI_PCC_POWER_RESOURCE (SDPW, RPI_PCC_SD_ID)
+        Name (_PR0, Package () { SDPW })
+        Name (_PR3, Package () {})
+#endif
         Method (_STA)
         {
           Return(0xf)

@@ -18,10 +18,36 @@
 
 // Resident VPU PCC shared memory and ARM-to-VPU doorbell 2.
 #define RPI_PCC_CPPC_BASE  0x3B850000
-#define RPI_PCC_STRIDE     0x80
 #define RPI_PCC_FAN_ID     1
 #define RPI_PCC_WLAN_ID    2
 #define RPI_PCC_BT_ID      3
+// Device power on the AML subspace: PCRQ (Id, RPI_PCC_POWER_ON/OFF, 0) and
+// PCQS (Id), which returns the firmware's view of the device's state.
+#define RPI_PCC_GENET_ID   4  // GENET 250 MHz and 125 MHz clocks
+#define RPI_PCC_SD_ID      5  // SD card supply and EMMC2 clock
+#define RPI_PCC_AUDIO_ID   6  // analogue audio LDO
+#define RPI_PCC_PCIE_ID    7  // PCIe, the VL805 (USB) and the Ethernet PHY's reset
+#define RPI_PCC_V3D_ID     8  // V3D clock, reset and AXI bridges
+#define RPI_PCC_POWER_ON   1
+#define RPI_PCC_POWER_OFF  2
+#define RPI_PCC_POWER_STATE 3
+#define RPI_PCC_POWER_RESET 4
+// Data word of RPI_PCC_PCIE_ID ON and OFF: how the OS sees the bus.
+#define RPI_PCC_PCIE_ROOT_BRIDGE   0  // PCI0: the OS re-enumerates
+#define RPI_PCC_PCIE_PLATFORM_XHCI 1  // XHC0: the firmware restores the bus
+
+// A power resource whose state lives in the resident VPU firmware.
+#define RPI_PCC_POWER_RESOURCE(Name, Id)                                       \
+  PowerResource (Name, 0, 0)                                                   \
+  {                                                                            \
+    Method (_STA, 0, NotSerialized) { Return (\_SB.PCQS (Id)) }                \
+    Method (_ON, 0, NotSerialized)                                             \
+    {                                                                          \
+      \_SB.PCOK (\_SB.PCRQ (Id, RPI_PCC_POWER_ON, Zero))                       \
+    }                                                                          \
+    Method (_OFF, 0, NotSerialized) { \_SB.PCOF (Id, Zero) }                   \
+  }
+
 #define RPI_PCC_DOORBELL   0xFE00B848
 #define RPI_PCC_BYTES      24
 
@@ -160,6 +186,10 @@ typedef struct
 #define BCM2836_MINI_UART_INTERRUPT             0x3D
 #define BCM2836_PL011_UART_INTERRUPT            0x59
 #elif (RPI_MODEL == 4)
+#define BCM2711_V3D_HUB_BASE                    0xFEC00000
+#define BCM2711_V3D_CORE0_BASE                  0xFEC04000
+#define BCM2711_V3D_REG_LENGTH                  0x00004000
+#define BCM2711_V3D_INTERRUPT                   106 // GIC SPI 74
 #define BCM2836_V3D_BUS_INTERRUPT               0x2A
 #define BCM2836_DMA_INTERRUPT                   0x3B
 #define BCM2836_SPI1_INTERRUPT                  0x7D

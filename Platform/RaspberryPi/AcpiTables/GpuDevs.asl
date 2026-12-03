@@ -36,6 +36,7 @@ Device (USB0)
   }
 }
 
+#if !((RPI_MODEL == 4) && RESIDENT_VPU)
 // Video Core 4 GPU
 Device (GPU0)
 {
@@ -140,6 +141,8 @@ Device (GPU0)
   }
 }
 
+#endif
+
 // PiQ Mailbox Driver
 Device (RPIQ)
 {
@@ -236,6 +239,12 @@ Device (PWM0)
   Name (_CID, "BCM2844")
   Name (_UID, 0)
   Name (_CCA, 0x0)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  // The LDO behind the analogue audio output this PWM drives.
+  RPI_PCC_POWER_RESOURCE (ALDO, RPI_PCC_AUDIO_ID)
+  Name (_PR0, Package () { ALDO })
+  Name (_PR3, Package () {})
+#endif
   Method (_STA)
   {
     Return (0xf)

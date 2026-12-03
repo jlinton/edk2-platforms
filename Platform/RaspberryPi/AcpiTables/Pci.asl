@@ -24,6 +24,9 @@
 
 DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4PCIE", 2)
 {
+#if RESIDENT_VPU
+  External (\_SB.PCIP, PowerResObj)
+#endif
   Scope (\_SB_)
   {
     Device(PCI0)
@@ -33,6 +36,12 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4PCIE", 2)
       Name(_SEG, Zero) // PCI Segment Group number
       Name(_BBN, Zero) // PCI Base Bus Number
       Name(_CCA, 0)    // Mark the PCI noncoherent
+#if RESIDENT_VPU
+      // The OS owns the bus here and re-enumerates it after a power-up.
+      Name (_PR0, Package () { \_SB.PCIP })
+      // D3hot requires PCI configuration access. D3cold can release the gate.
+      Name (_PR3, Package () { \_SB.PCIP })
+#endif
 
       // PCIe can only DMA to first 3GB with early SOC's
       // But we keep the restriction on the later ones

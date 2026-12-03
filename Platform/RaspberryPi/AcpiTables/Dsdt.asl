@@ -212,6 +212,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
         //
         Name (RBUF, ResourceTemplate () {
           QWORDMEMORYBUF(01)
+#if !((RPI_MODEL == 4) && RESIDENT_VPU)
           QWORDMEMORYBUF(02)
           QWORDMEMORYBUF(03)
           // QWORDMEMORYBUF(04)
@@ -219,6 +220,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
           QWORDMEMORYBUF(06)
           QWORDMEMORYBUF(07)
           QWORDMEMORYBUF(08)
+#endif
           QWORDMEMORYBUF(09)
           QWORDMEMORYBUF(10)
           QWORDMEMORYBUF(11)
@@ -241,6 +243,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
         // USB
         QWORDMEMORYSET(01, BCM2836_USB_OFFSET, BCM2836_USB_LENGTH)
 
+#if !((RPI_MODEL == 4) && RESIDENT_VPU)
         // GPU
         QWORDMEMORYSET(02, BCM2836_V3D_BUS_OFFSET, BCM2836_V3D_BUS_LENGTH)
         QWORDMEMORYSET(03, BCM2836_HVS_OFFSET, BCM2836_HVS_LENGTH)
@@ -249,6 +252,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
         QWORDMEMORYSET(06, BCM2836_PV2_OFFSET, BCM2836_PV2_LENGTH)
         QWORDMEMORYSET(07, BCM2836_HDMI0_OFFSET, BCM2836_HDMI0_LENGTH)
         QWORDMEMORYSET(08, BCM2836_HDMI1_OFFSET, BCM2836_HDMI1_LENGTH)
+#endif
 
         // Mailbox
         QWORDMEMORYSET(09, BCM2836_MBOX_OFFSET, BCM2836_MBOX_LENGTH)
@@ -311,17 +315,44 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
 
 #if (RPI_MODEL == 4)
 #if RESIDENT_VPU
-#if PCC_NATIVE_TEST
+    // V3D is on SCB. Its DMA uses ARM physical addresses, outside GDV0's alias.
+    Device (V3D0)
+    {
+      Name (_HID, "PRP0001")
+      Name (_CCA, Zero)
+      Name (_DSC, 3) // The static resources are available with V3D off.
+      Name (_DSD, Package () {
+        ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"), Package () {
+          Package () { "compatible", "brcm,2711-v3d" }
+        }
+      })
+
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, BCM2711_V3D_HUB_BASE, BCM2711_V3D_REG_LENGTH)
+        Memory32Fixed (ReadWrite, BCM2711_V3D_CORE0_BASE, BCM2711_V3D_REG_LENGTH)
+        Interrupt (ResourceConsumer, Level, ActiveHigh, Shared) { BCM2711_V3D_INTERRUPT }
+      })
+
+      RPI_PCC_POWER_RESOURCE (V3PW, RPI_PCC_V3D_ID)
+      Name (_PR0, Package () { V3PW })
+      Name (_PR3, Package () {})
+
+      Method (_RST, 0, Serialized)
+      {
+        \_SB.PCOK (\_SB.PCRQ (RPI_PCC_V3D_ID, RPI_PCC_POWER_RESET, Zero))
+      }
+    }
+
     // The AML operation region starts after the firmware-owned signature.
-#if PCC_FEDORA_TEST_LAYOUT
-    // Diagnostic layout for Fedora 7.2.11's pre-fix interpreter and handler.
+#if PCC_LEGACY_LAYOUT
+    // Compatibility layout for kernels without the PCC OperationRegion fix.
     OperationRegion (PREG, PCC, RPI_PCC_AML_ID, RPI_PCC_AML_BYTES)
 #else
     OperationRegion (PREG, PCC, RPI_PCC_AML_ID, RPI_PCC_AML_BYTES - 4)
 #endif
     Field (PREG, DWordAcc, NoLock, Preserve)
     {
-#if PCC_FEDORA_TEST_LAYOUT
+#if PCC_LEGACY_LAYOUT
       PSIG, 32,
 #endif
       FLAG, 32,
@@ -331,16 +362,72 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       PRSP, 32
     }
 
-    Method (PCRQ, 3, Serialized)
+    // One request on the AML subspace: Arg0 target, Arg1 command, Arg2 data.
+    // Returns Zero on failure, otherwise bit 32 set over the response data
+    // word. The response is read here, under the same serialization as the
+    // request, so another caller cannot replace it first.
+    Method (PCXF, 3, Serialized)
     {
-#if PCC_FEDORA_TEST_LAYOUT
+#if PCC_LEGACY_LAYOUT
       Store (ToBuffer (0x50434300 | RPI_PCC_AML_ID), PSIG)
 #endif
       Store (ToBuffer (One), FLAG)
       Store (ToBuffer (12), PLEN)
       Store (ToBuffer (Arg2), PDAT)
       Store (ToBuffer ((Arg0 << 8) | Arg1), COMD)
-      Return (LEqual (PRSP, One))
+      If (LEqual (PRSP, One)) {
+        Return (Or (0x100000000, ToInteger (PDAT)))
+      }
+      Return (Zero)
+    }
+
+    Method (PCRQ, 3, NotSerialized)
+    {
+      Return (LNotEqual (PCXF (Arg0, Arg1, Arg2), Zero))
+    }
+
+    // _ON and _RST have no result value for the OS to check.
+    // On rejection, abort AML evaluation with a nonfatal interpreter error
+    // so the OS does not commit the transition.
+    Method (PCOK, 1, NotSerialized)
+    {
+      If (LEqual (Arg0, Zero)) {
+        Debug = "VPU PCC power request failed"
+        Debug = Divide (One, Arg0)
+      }
+    }
+
+    // Complete _OFF even when the VPU rejects it so OSPM releases its
+    // reference and evaluates _ON when the resource is needed again.
+    Method (PCOF, 2, NotSerialized)
+    {
+      If (LEqual (PCRQ (Arg0, RPI_PCC_POWER_OFF, Arg1), Zero)) {
+        Debug = "VPU PCC power-off request failed"
+      }
+    }
+
+    // Device power state as the firmware sees it, for a power resource _STA.
+    Method (PCQS, 1, NotSerialized)
+    {
+      Return (And (PCXF (Arg0, RPI_PCC_POWER_STATE, Zero), One))
+    }
+
+    // PCIe: the root complex, the VL805 behind it (USB) and the Ethernet
+    // PHY's reset share one gate, so PCI0 or XHC0 and ETH0 all hold it.
+    // Platform xHCI needs the firmware to save and restore PCIe headers.
+    Method (PCPM, 0, NotSerialized)
+    {
+      If (CondRefOf (\_SB.SCB0.XHC0)) {
+        Return (RPI_PCC_PCIE_PLATFORM_XHCI)
+      }
+      Return (RPI_PCC_PCIE_ROOT_BRIDGE)
+    }
+
+    PowerResource (PCIP, 0, 0)
+    {
+      Method (_STA, 0, NotSerialized) { Return (PCQS (RPI_PCC_PCIE_ID)) }
+      Method (_ON, 0, NotSerialized) { PCOK (PCRQ (RPI_PCC_PCIE_ID, RPI_PCC_POWER_ON, PCPM ())) }
+      Method (_OFF, 0, NotSerialized) { PCOF (RPI_PCC_PCIE_ID, PCPM ()) }
     }
 
     Device (GED0)
@@ -362,40 +449,6 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
         }
       }
     }
-#else
-    OperationRegion (PDBL, SystemMemory, RPI_PCC_DOORBELL, 4)
-    Field (PDBL, DWordAcc, NoLock, Preserve) { DBEL, 32 }
-
-    // Submit a firmware command for an AML-owned PCC subspace.
-    Method (PCRQ, 3, Serialized)
-    {
-      If (LOr (LLess (Arg0, RPI_PCC_FAN_ID), LGreater (Arg0, RPI_PCC_WLAN_ID))) {
-        Return (Zero)
-      }
-      Store (RPI_PCC_CPPC_BASE + Arg0 * RPI_PCC_STRIDE, Local0)
-      OperationRegion (PCSH, SystemMemory, Local0, RPI_PCC_BYTES)
-      Field (PCSH, WordAcc, NoLock, Preserve) {
-        PSIG, 32,
-        PCMD, 16,
-        PSTS, 16,
-        PDAT, 32
-      }
-
-      If (LOr (LNotEqual (PSIG, 0x50434300 | Arg0), LNot (And (PSTS, One)))) {
-        Return (Zero)
-      }
-      Store (Arg2, PDAT)
-      Store (Arg1, PCMD)
-      Store (Zero, PSTS)
-      Store (One, DBEL)
-      Store (100, Local1)
-      While (LAnd (Local1, LNot (And (PSTS, One)))) {
-        Sleep (10)
-        Decrement (Local1)
-      }
-      Return (LEqual (And (PSTS, 0x5), One))
-    }
-#endif
 #endif
 
     Device (ETH0)
@@ -404,6 +457,14 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       Name (_CID, "BCM6E4E")
       Name (_UID, 0x0)
       Name (_CCA, 0x0)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+      // The MAC's two clocks. Its registers must not be touched without
+      // them. The PHY's power is the OS driver's, over MDIO, but its reset
+      // is the PCIe gate.
+      RPI_PCC_POWER_RESOURCE (ECLK, RPI_PCC_GENET_ID)
+      Name (_PR0, Package () { \_SB.PCIP, ECLK })
+      Name (_PR3, Package () {})
+#endif
       Method (_STA)
       {
         Return (0xf)

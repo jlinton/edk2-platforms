@@ -249,6 +249,11 @@ STATIC
 VOID
 EnableAudioLdo (VOID)
 {
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  //
+  // The OS owns the audio LDO through PWM0's ACPI power resource.
+  //
+#else
   EFI_STATUS Status;
   RASPBERRY_PI_FIRMWARE_PROTOCOL *mFwProtocol;
 
@@ -261,6 +266,7 @@ EnableAudioLdo (VOID)
 
   mFwProtocol->SetLdoRegState (1);
   ASSERT_EFI_ERROR (Status);
+#endif
 }
 
 

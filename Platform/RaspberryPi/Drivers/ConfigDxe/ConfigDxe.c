@@ -769,7 +769,7 @@ ApplyVariables (
     BluetoothFunction = GPIO_FSEL_ALT3;
   }
 
-#if (RPI_MODEL == 4) && RESIDENT_VPU && PCC_NATIVE_TEST
+#if (RPI_MODEL == 4) && RESIDENT_VPU
   GpioSetPull (30, GPIO_PULL_UP);   // CTS
   GpioSetPull (31, GPIO_PULL_NONE); // RTS
   GpioSetPull (32, GPIO_PULL_NONE); // TX
