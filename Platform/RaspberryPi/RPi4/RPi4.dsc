@@ -36,6 +36,13 @@
   DEFINE EMMC2_LEGACY_DMA        = 0
   DEFINE RESIDENT_VPU            = 0
   DEFINE PCC_LEGACY_LAYOUT       = 0
+  DEFINE RPI4_FW_VERSION         = 1
+  DEFINE RPI4_SYSTEM_FW_GUID     = 46c86ec0-fd8d-48e5-bebc-4870122c3fc7
+  DEFINE RPI4_CAPSULE_CERT       = NONE
+  DEFINE RPI4_CAPSULE_UPDATE     = FALSE
+!if $(SPI_VARIABLES) == 1 && "$(RPI4_CAPSULE_CERT)" != "NONE"
+  DEFINE RPI4_CAPSULE_UPDATE     = TRUE
+!endif
 
 !ifndef TFA_BUILD_ARTIFACTS
   #
@@ -225,7 +232,11 @@
   # Runtime debug messages may crash an OS unless serial output to MMIO mapped UARTs is inhibited
   DebugLib|MdePkg/Library/DxeRuntimeDebugLibSerialPort/DxeRuntimeDebugLibSerialPort.inf
   MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
+!if $(RPI4_CAPSULE_UPDATE) == TRUE
+  CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibFmp/DxeRuntimeCapsuleLib.inf
+!else
   CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibNull/DxeCapsuleLibNull.inf
+!endif
   ResetSystemLib|ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.inf
   VariablePolicyLib|MdeModulePkg/Library/VariablePolicyLib/VariablePolicyLibRuntimeDxe.inf
 
@@ -270,6 +281,13 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwarePerformanceDataTableS3Support|FALSE
 
 [PcdsFixedAtBuild.common]
+!if $(RPI4_CAPSULE_UPDATE) == TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleOnDiskSupport|TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleEmbeddedDriverSupport|FALSE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleFmpSupport|TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSystemFmpCapsuleImageTypeIdGuid|{GUID("46c86ec0-fd8d-48e5-bebc-4870122c3fc7")}
+  gRaspberryPiTokenSpaceGuid.PcdSystemFirmwareVersion|$(RPI4_FW_VERSION)
+!endif
   gEfiMdePkgTokenSpaceGuid.PcdMaximumUnicodeStringLength|1000000
   gEfiMdePkgTokenSpaceGuid.PcdMaximumAsciiStringLength|1000000
   gEfiMdePkgTokenSpaceGuid.PcdMaximumLinkedListLength|1000000
@@ -327,6 +345,7 @@
 
   gEfiMdePkgTokenSpaceGuid.PcdReportStatusCodePropertyMask|0x07
   gEfiMdeModulePkgTokenSpaceGuid.PcdExtFpdtBootRecordPadSize|0x30000
+  gEfiMdeModulePkgTokenSpaceGuid.PcdLocalBootTimeOut|2
 
   #
   # Optional feature to help prevent EFI memory map fragments
@@ -675,6 +694,27 @@
 !endif
   SecurityPkg/Hash2DxeCrypto/Hash2DxeCrypto.inf
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
+!if $(RPI4_CAPSULE_UPDATE) == TRUE
+  MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
+  FmpDevicePkg/FmpDxe/FmpDxe.inf {
+    <Defines>
+      FILE_GUID = $(RPI4_SYSTEM_FW_GUID)
+    <PcdsFixedAtBuild>
+      gFmpDevicePkgTokenSpaceGuid.PcdFmpDeviceImageIdName|L"Raspberry Pi 4 System Firmware"
+      gFmpDevicePkgTokenSpaceGuid.PcdFmpDeviceBuildTimeLowestSupportedVersion|$(RPI4_FW_VERSION)
+!include $(RPI4_CAPSULE_CERT)
+    <LibraryClasses>
+      CapsuleUpdatePolicyLib|FmpDevicePkg/Library/CapsuleUpdatePolicyLibNull/CapsuleUpdatePolicyLibNull.inf
+      FmpAuthenticationLib|SecurityPkg/Library/FmpAuthenticationLibPkcs7/FmpAuthenticationLibPkcs7.inf
+      FmpDependencyCheckLib|FmpDevicePkg/Library/FmpDependencyCheckLibNull/FmpDependencyCheckLibNull.inf
+      FmpDependencyDeviceLib|FmpDevicePkg/Library/FmpDependencyDeviceLibNull/FmpDependencyDeviceLibNull.inf
+      FmpDependencyLib|FmpDevicePkg/Library/FmpDependencyLib/FmpDependencyLib.inf
+      FmpDeviceLib|Platform/RaspberryPi/Library/Rpi4FmpDeviceLib/Rpi4FmpDeviceLib.inf
+      FmpPayloadHeaderLib|FmpDevicePkg/Library/FmpPayloadHeaderLibV1/FmpPayloadHeaderLibV1.inf
+      FileHandleLib|MdePkg/Library/UefiFileHandleLib/UefiFileHandleLib.inf
+      DisplayUpdateProgressLib|MdeModulePkg/Library/DisplayUpdateProgressLibText/DisplayUpdateProgressLibText.inf
+  }
+!endif
   MdeModulePkg/Universal/MonotonicCounterRuntimeDxe/MonotonicCounterRuntimeDxe.inf
   MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
   EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf {
@@ -747,7 +787,16 @@
   MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
   MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
   MdeModulePkg/Universal/DriverHealthManagerDxe/DriverHealthManagerDxe.inf
+!if $(RPI4_CAPSULE_UPDATE) == TRUE
+  MdeModulePkg/Universal/BdsDxe/BdsDxe.inf {
+    <LibraryClasses>
+      CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleLib.inf
+      FileHandleLib|MdePkg/Library/UefiFileHandleLib/UefiFileHandleLib.inf
+      DisplayUpdateProgressLib|MdeModulePkg/Library/DisplayUpdateProgressLibText/DisplayUpdateProgressLibText.inf
+  }
+!else
   MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
+!endif
   Platform/RaspberryPi/Drivers/LogoDxe/LogoDxe.inf
   MdeModulePkg/Application/UiApp/UiApp.inf {
     <LibraryClasses>

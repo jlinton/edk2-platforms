@@ -259,3 +259,73 @@ setvar RamLimitTo3GB -guid CD7CC258-31DB-22E6-9F22-63B0B8EED6B5 -bs -rt -nv =0x0
 ```
 setvar AssetTag -guid CD7CC258-31DB-22E6-9F22-63B0B8EED6B5 -bs -rt -nv =L"ASSET-TAG-123" =0x0000
 ```
+
+## Signed system firmware updates
+
+Resident VPU builds can expose the Raspberry Pi 4 system firmware resource
+`46c86ec0-fd8d-48e5-bebc-4870122c3fc7` through ESRT. Build with
+`RESIDENT_VPU=1`, `SPI_VARIABLES=1`, and
+`-D RPI4_CAPSULE_CERT=/absolute/path/to/CapsuleCert.inc` to enable it.
+Set `-D RPI4_FW_VERSION=<version>` to an increasing integer for each release.
+The build expects the packed resident EEPROM layout with the variable volume
+at `0x50000`.
+
+Convert the public capsule signing root to EDK II's certificate PCD using
+BaseTools.
+
+```sh
+openssl x509 -in root.pem -outform DER -out root.der
+python3 edk2/BaseTools/Scripts/BinToPcd.py -i root.der \
+  -p gFmpDevicePkgTokenSpaceGuid.PcdFmpDevicePkcs7CertBufferXdr \
+  -x -o CapsuleCert.inc
+RPI4_CAPSULE_CERT="$PWD/CapsuleCert.inc" RPI4_FW_VERSION=2 ./build_rpi.sh
+```
+
+Prepare the payload with the new `RPI_EFI.fd`, the packed resident
+`pieeprom.bin` for that board, and its 64-bit serial number from the UEFI
+boot log. The EEPROM packer applies the board's boot authentication before
+capsule signing. Keep the capsule signing keys on the build host.
+
+```sh
+python3 edk2-platforms/Platform/RaspberryPi/RPi4/CreateCapsulePayload.py \
+  --fd RPI_EFI.fd --eeprom pieeprom.bin --serial "$board_serial" \
+  --output RPi4.payload
+PYTHON_COMMAND=python3 edk2/BaseTools/BinWrappers/PosixLike/GenerateCapsule \
+  -e RPi4.payload -o RPi4.cap --guid 46c86ec0-fd8d-48e5-bebc-4870122c3fc7 \
+  --fw-version "$version" --lsv "$version" --monotonic-count "$version" \
+  --signer-private-cert signer.pem --other-public-cert chain.pem \
+  --trusted-public-cert root.pem
+```
+
+Use the signed capsule with the fwupd UEFI capsule-on-disk plugin. On the
+test rig, run `tools/fwupdate_firmware.sh RPi4.cap` to stage and reboot. Firmware
+reads the capsule from the OS boot option's EFI system partition on the
+next boot. EDK II authenticates it, stages and verifies the new SD image,
+keeps the previous image as `RPI_EFI.BAK`, and then updates the SPI boot
+records. The updater copies the installed VL805 hub and MCU records into the
+new chain and preserves the variable, board settings, and reserved regions.
+An interrupted write can require the existing SD recovery procedure because
+the Pi has a single SPI boot bank.
+
+### First install from a stock EEPROM
+
+Build an EDK II bootstrap with `RESIDENT_VPU=0`, `SPI_VARIABLES=1`,
+and the same `RPI4_CAPSULE_CERT` used for resident updates. Give it a
+lower `RPI4_FW_VERSION` than the migration capsule. Boot it as
+`RPI_EFI.fd` using `armstub=RPI_EFI.fd` in the stock `config.txt`.
+Keep a compatible Pi 4 device tree on that SD volume as `rpi4.dtb`,
+`rpi4-stub.dtb`, or `bcm2711-rpi-4-b.dtb`.
+
+Build the destination `RPI_EFI.fd` with `RESIDENT_VPU=1`. Add
+`--migrate` to the payload preparation command above. Use the destination
+FD, the packed resident EEPROM image, and the board serial reported by the
+bootstrap. Sign and stage it through fwupd as above. The bootstrap checks
+the OS boot option's capsule directory even when the stock variable backend
+loses `OsIndications` on reset.
+
+The migration reads the stock record chain and retains both installed VL805
+records. After installing the new SD image, it verifies the compacted boot
+chain and its erased end marker, moves the active UEFI variable volume to
+`0x50000`, and erases the obsolete stock records in the reclaimed space.
+BootSys initializes the board settings on first boot. The last EEPROM page
+is preserved. Use ordinary signed capsules for subsequent updates.

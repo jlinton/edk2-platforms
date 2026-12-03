@@ -27,6 +27,8 @@
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/PlatformSpecificResetHandler.h>
+#include <Protocol/RpiMmcHost.h>
+#include <Protocol/RpiBootFlash.h>
 #include <Guid/BootDiscoveryPolicy.h>
 #include <Guid/EventGroup.h>
 #include <Guid/TtyTerm.h>
@@ -57,12 +59,6 @@ typedef struct {
   VENDOR_DEVICE_PATH         Custom;
   EFI_DEVICE_PATH_PROTOCOL   EndDevicePath;
 } PLATFORM_SD_DEV;
-
-#define ARASAN_MMC_DXE_FILE_GUID  \
-  { 0x100c2cfa, 0xb586, 0x4198, { 0x9b, 0x4c, 0x16, 0x83, 0xd1, 0x95, 0xb1, 0xda } }
-
-#define SDHOST_MMC_DXE_FILE_GUID  \
-  { 0x58abd787, 0xf64d, 0x4ca2, { 0xa0, 0x34, 0xb9, 0xac, 0x2d, 0x5a, 0xd0, 0xcf } }
 
 #define SERIAL_DXE_FILE_GUID      \
   { 0xD3987D4B, 0x971A, 0x435F, { 0x8C, 0xAF, 0x49, 0x67, 0xEB, 0x62, 0x72, 0x41 } }
@@ -180,6 +176,7 @@ STATIC PLATFORM_USB_KEYBOARD mUsbKeyboard = {
 };
 
 STATIC EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *mSerialConProtocol;
+STATIC UINT16                          mBootWaitTimeout;
 
 /**
   Check if the handle satisfies a particular condition.
@@ -612,6 +609,7 @@ PlatformBootManagerBeforeConsole (
   EFI_STATUS Status;
   ESRT_MANAGEMENT_PROTOCOL *EsrtManagement;
   EDKII_PLATFORM_SPECIFIC_RESET_HANDLER_PROTOCOL *ResetNotify;
+  RASPBERRY_PI_BOOT_FLASH_PROTOCOL *Flash;
 
   if (GetBootModeHob () == BOOT_ON_FLASH_UPDATE) {
     DEBUG ((DEBUG_INFO, "ProcessCapsules Before EndOfDxe ......\n"));
@@ -657,6 +655,25 @@ PlatformBootManagerBeforeConsole (
                             OnResetNotify
                             );
     ASSERT_EFI_ERROR (Status);
+  }
+
+  //
+  // Process on-disk capsules at boot services time, before the FMP and SPI
+  // update paths lock. The supplied capsule is processed immediately.
+  //
+  // The stock migration build may have file-backed variables, so the OS
+  // request can be lost at reset. An authenticated migration capsule on the
+  // selected boot option's ESP is enough to request that one-time operation.
+  Flash = NULL;
+  gBS->LocateProtocol (&gRaspberryPiBootFlashProtocolGuid, NULL, (VOID **)&Flash);
+  if (CoDCheckCapsuleOnDiskFlag () || ((Flash != NULL) && Flash->Migration)) {
+    EfiBootManagerConnectAll ();
+    Status = CoDRelocateCapsule (3);
+    DEBUG ((DEBUG_INFO, "Process capsule on disk: %r\n", Status));
+    Status = gBS->LocateProtocol (&gRaspberryPiBootFlashProtocolGuid, NULL, (VOID **)&Flash);
+    if (!EFI_ERROR (Status) && Flash->UpdateApplied) {
+      gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+    }
   }
 
   //
@@ -856,10 +873,15 @@ PlatformBootManagerWaitCallback (
 {
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL_UNION Black;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL_UNION White;
-  UINT16                              Timeout;
   EFI_STATUS                          Status;
 
-  Timeout = PcdGet16 (PcdPlatformBootTimeOut);
+  // The first callback carries the effective countdown, including any cap.
+  if (mBootWaitTimeout == 0) {
+    mBootWaitTimeout = TimeoutRemain;
+  }
+  if (mBootWaitTimeout == 0) {
+    return;
+  }
 
   Black.Raw = 0x00000000;
   White.Raw = 0x00FFFFFF;
@@ -869,7 +891,7 @@ PlatformBootManagerWaitCallback (
              Black.Pixel,
              BOOT_PROMPT,
              White.Pixel,
-             (Timeout - TimeoutRemain) * 100 / Timeout,
+             (mBootWaitTimeout - TimeoutRemain) * 100 / mBootWaitTimeout,
              0
            );
   if (Status == EFI_SUCCESS) {
