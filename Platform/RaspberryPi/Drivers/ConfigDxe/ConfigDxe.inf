@@ -60,6 +60,7 @@
 [Guids]
   gConfigDxeFormSetGuid
   gEfiEndOfDxeEventGroupGuid
+  gEfiEventBeforeExitBootServicesGuid
 
 [Protocols]
   gBcmGenetPlatformDeviceProtocolGuid             ## PRODUCES

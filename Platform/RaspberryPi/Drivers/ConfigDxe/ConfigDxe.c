@@ -10,6 +10,8 @@
  **/
 
 #include <Uefi.h>
+#include <Guid/EventGroup.h>
+#include <IndustryStandard/Acpi.h>
 #include <IndustryStandard/Bcm2711.h>
 #include <IndustryStandard/Bcm2836.h>
 #include <IndustryStandard/Bcm2836Gpio.h>
@@ -19,6 +21,7 @@
 #include <UartSelection.h>
 
 #include <Library/AcpiLib.h>
+#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/DxeServicesLib.h>
@@ -28,6 +31,7 @@
 #include <Library/IoLib.h>
 #include <Library/NetLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/PcdLib.h>
 #include <Protocol/AcpiTable.h>
@@ -943,6 +947,51 @@ STATIC CONST AML_NAME_OP_REPLACE DsdtNameOpReplace[] = {
   { }
 };
 
+STATIC
+VOID
+EFIAPI
+UpdateAcpiMiniUartClock (
+  IN EFI_EVENT Event,
+  IN VOID      *Context
+  )
+{
+  EFI_ACPI_DESCRIPTION_HEADER *Dsdt;
+  EFI_STATUS                  Status;
+  UINT32                      ClockRate;
+
+  //
+  // GOP can raise CORE after ConfigDxe has installed the DSDT. Read it
+  // after all boot-loader mode changes, before the OS takes over the UART.
+  // Update the published table in place so the UEFI memory map stays valid.
+  //
+  Status = mFwProtocol->GetClockRate (RPI_MBOX_CLOCK_RATE_CORE, &ClockRate);
+  if (EFI_ERROR (Status) || ClockRate == 0) {
+    DEBUG ((DEBUG_ERROR, "Could not read mini UART clock at handoff: %r\n", Status));
+    return;
+  }
+
+  Dsdt = (EFI_ACPI_DESCRIPTION_HEADER *)EfiLocateFirstAcpiTable (
+                                          EFI_ACPI_2_0_DIFFERENTIATED_SYSTEM_DESCRIPTION_TABLE_SIGNATURE
+                                          );
+  if (Dsdt == NULL) {
+    DEBUG ((DEBUG_ERROR, "Could not locate DSDT to update mini UART clock\n"));
+    return;
+  }
+
+  if (ClockRate != PcdGet32 (PcdMiniUartClockRate)) {
+    Status = PcdSet32S (PcdMiniUartClockRate, ClockRate);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "Could not update mini UART clock PCD: %r\n", Status));
+      return;
+    }
+    UpdateSdtNameOps (Dsdt, DsdtNameOpReplace);
+    Dsdt->Checksum = 0;
+    Dsdt->Checksum = CalculateCheckSum8 ((UINT8 *)Dsdt, Dsdt->Length);
+  }
+
+  DEBUG ((DEBUG_INFO, "ACPI mini UART clock at handoff: %u Hz\n", ClockRate));
+}
+
 STATIC CONST NAMESPACE_TABLES SdtTables[] = {
   {
     SIGNATURE_64 ('R', 'P', 'I', 'T', 'H', 'F', 'A', 'N'),
@@ -1020,6 +1069,15 @@ HandleDynamicNamespace (
     return FALSE;
 #endif
 
+  case SIGNATURE_32 ('H', 'E', 'S', 'T'):
+    // The VPU's error source is signalled through the Generic Event Device,
+    // which only the native PCC layout declares.
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+    return TRUE;
+#else
+    return FALSE;
+#endif
+
   case SIGNATURE_32 ('I', 'O', 'R', 'T'):
 #if (RPI_MODEL == 4) && EMMC2_LEGACY_DMA
     // Legacy eMMC2 DMA reaches only the first GiB. Publish the IORT
@@ -1071,6 +1129,7 @@ ConfigInitialize (
 {
   EFI_STATUS                      Status;
   EFI_EVENT                       EndOfDxeEvent;
+  EFI_EVENT                       BeforeExitBootServicesEvent;
 
   if ((MmioRead32(GPIO_GPFSEL1) & GPFSEL1_UART_MASK) == PL011_UART_IN_USE_REG_VALUE) {
     PcdSet32S (PcdUartInUse, PL011_UART_IN_USE);
@@ -1132,9 +1191,19 @@ ConfigInitialize (
 
   if (PcdGet32 (PcdSystemTableMode) == SYSTEM_TABLE_MODE_ACPI ||
       PcdGet32 (PcdSystemTableMode) == SYSTEM_TABLE_MODE_BOTH) {
-     Status = LocateAndInstallAcpiFromFvConditional (&mAcpiTableFile,
-                                                     &HandleDynamicNamespace);
-     ASSERT_EFI_ERROR (Status);
+    Status = LocateAndInstallAcpiFromFvConditional (&mAcpiTableFile,
+                                                    &HandleDynamicNamespace);
+    ASSERT_EFI_ERROR (Status);
+
+    Status = gBS->CreateEventEx (
+                    EVT_NOTIFY_SIGNAL,
+                    TPL_CALLBACK,
+                    UpdateAcpiMiniUartClock,
+                    NULL,
+                    &gEfiEventBeforeExitBootServicesGuid,
+                    &BeforeExitBootServicesEvent
+                    );
+    ASSERT_EFI_ERROR (Status);
   }
 
   Status = gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_NOTIFY, RegisterDevices,
