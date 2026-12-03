@@ -622,8 +622,8 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       //
       // Describe processor capabilities (note Register() is 19.6.115)
       //
-      1700,  // HighestPerformance - Turbo
-      1500,  // Nominal Performance - Maximum Sustained
+      2000,  // HighestPerformance - Turbo
+      1800,  // Nominal Performance - Maximum Sustained
       600,   // Lowest nonlinear Performance
       600,   // LowestPerformance
       ResourceTemplate() {Register(SystemMemory,  0, 0,          0, 0)}, // Guaranteed Performance (optional)
@@ -640,9 +640,9 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       0, // Autonomous  selection enable register (optional)
       ResourceTemplate() {Register(SystemMemory,  0, 0, 0, 0)}, // Autonomous activity window register (optional)
       ResourceTemplate() {Register(SystemMemory,  0, 0, 0, 0)}, // Autonomous energy performance preference register (optional)
-      0,    // Reference performance
+      1500, // Reference performance used by the VPU feedback counters
       600,  // lowest frequency
-      1500, // nominal frequency
+      1800, // nominal frequency
     })
 #endif
 
