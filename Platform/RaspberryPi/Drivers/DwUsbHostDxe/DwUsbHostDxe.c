@@ -1348,6 +1348,11 @@ DwHcInit (
 
   MmioWrite32 (DwHc->DwUsbBase + PCGCCTL, 0);
 
+  if (!(MmioRead32 (DwHc->DwUsbBase + GINTSTS) & DWC2_GINTSTS_CURMODE_HOST)) {
+    DEBUG ((DEBUG_INFO, "DwHcInit: controller not in host mode; skipping host init\n"));
+    return EFI_UNSUPPORTED;
+  }
+
   InitFslspClkSel (DwHc);
 
   MmioWrite32 (DwHc->DwUsbBase + GRXFSIZ, DWC2_HOST_RX_FIFO_SIZE);

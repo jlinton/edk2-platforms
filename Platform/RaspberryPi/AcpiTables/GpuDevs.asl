@@ -20,6 +20,11 @@ Device (USB0)
 #endif
   Name (_UID, 0x0)
   Name (_CCA, 0x0)
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  RPI_PCC_POWER_RESOURCE (USBP, RPI_PCC_USB_ID)
+  Name (_PR0, Package () { USBP })
+  Name (_PR3, Package () {})
+#endif
   Method (_STA)
   {
     Return (0xf)

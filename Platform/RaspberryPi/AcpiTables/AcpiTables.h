@@ -32,6 +32,7 @@
 // wakes it to serve the CRB start just written (SsdtFtpm.asl).
 #define RPI_PCC_TPM_ID     9
 #define RPI_PCC_TPM_START  0x10
+#define RPI_PCC_USB_ID     10 // DWC2 USB 2.0 OTG PHY and clock
 #define RPI_PCC_POWER_ON   1
 #define RPI_PCC_POWER_OFF  2
 #define RPI_PCC_POWER_STATE 3
