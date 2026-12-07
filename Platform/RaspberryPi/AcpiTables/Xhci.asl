@@ -93,7 +93,8 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4XHCI", 2)
 
       Device (XHC0)
       {
-        Name (_HID, "PNP0D10")      // _HID: Hardware ID
+        Name (_HID, "VIA3483")      // VIA VL805 PCIe xHCI controller
+        Name (_CID, "PNP0D10")      // Generic xHCI fallback for older OSes
         Name (_UID, 0x0)            // _UID: Unique ID
         Name (_CCA, 0x0)            // _CCA: Cache Coherency Attribute
 #if RESIDENT_VPU
