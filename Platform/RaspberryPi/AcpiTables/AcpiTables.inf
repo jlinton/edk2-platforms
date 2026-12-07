@@ -41,6 +41,7 @@
   Hest.aslc
   Tpm2.aslc
   SsdtFtpm.asl
+  SsdtCamera.asl
   SsdtThermal.asl
   Xhci.asl
   Pci.asl

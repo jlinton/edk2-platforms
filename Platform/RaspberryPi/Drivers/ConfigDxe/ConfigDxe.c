@@ -284,6 +284,144 @@ FirmwareTpmPublished (
   return PcdGet32 (PcdTpmSupported) && PcdGet32 (PcdTpmEnable);
 }
 
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+#define BSC0_BASE      (BCM2836_SOC_REGISTERS + 0x00205000ULL)
+#define BSC_C          0x00
+#define BSC_S          0x04
+#define BSC_DLEN       0x08
+#define BSC_A          0x0C
+#define BSC_FIFO       0x10
+#define BSC_DIV        0x14
+
+#define BSC_C_I2CEN    BIT15
+#define BSC_C_ST       BIT7
+#define BSC_C_CLEAR    (BIT5 | BIT4)
+#define BSC_C_READ     BIT0
+
+#define BSC_S_CLKT     BIT9
+#define BSC_S_ERR      BIT8
+#define BSC_S_RXD      BIT5
+#define BSC_S_DONE     BIT1
+
+#define RPI_MBOX_POWER_DEVICE_UNICAM1  104
+#define RPI_CAMERA_NONE                0
+#define RPI_CAMERA_OV5647              1
+#define RPI_CAMERA_IMX219              2
+#define RPI_CAMERA_IMX477              3
+#define RPI_CAMERA_IMX708              4
+#define RPI_CAMERA_IMX296              5
+#define RPI_CAMERA_OV9282              6
+
+STATIC
+BOOLEAN
+Bsc0ReadReg16 (
+  IN  UINT8   Addr,
+  IN  UINT16  Reg,
+  OUT UINT16  *Val
+  )
+{
+  UINT32  Div;
+  UINT32  Status;
+  UINT32  Timeout;
+  UINT8   Hi;
+  UINT8   Lo;
+
+  Div = (mCoreClockRate >= 200000) ? (mCoreClockRate / 100000) : 1500;
+  MmioWrite32 (BSC0_BASE + BSC_DIV, Div & 0xFFFE);
+  MmioWrite32 (BSC0_BASE + BSC_A, Addr);
+
+  // Write 2-byte register address
+  MmioWrite32 (BSC0_BASE + BSC_S, BSC_S_CLKT | BSC_S_ERR | BSC_S_DONE);
+  MmioWrite32 (BSC0_BASE + BSC_C, BSC_C_I2CEN | BSC_C_CLEAR);
+  MmioWrite32 (BSC0_BASE + BSC_DLEN, 2);
+  MmioWrite32 (BSC0_BASE + BSC_FIFO, (Reg >> 8) & 0xFF);
+  MmioWrite32 (BSC0_BASE + BSC_FIFO, Reg & 0xFF);
+  MmioWrite32 (BSC0_BASE + BSC_C, BSC_C_I2CEN | BSC_C_ST);
+
+  for (Timeout = 20000; Timeout > 0; Timeout--) {
+    Status = MmioRead32 (BSC0_BASE + BSC_S);
+    if ((Status & (BSC_S_DONE | BSC_S_ERR | BSC_S_CLKT)) != 0) {
+      break;
+    }
+    gBS->Stall (1);
+  }
+  MmioWrite32 (BSC0_BASE + BSC_S, BSC_S_CLKT | BSC_S_ERR | BSC_S_DONE);
+  if (Timeout == 0 || (Status & (BSC_S_ERR | BSC_S_CLKT)) != 0) {
+    MmioWrite32 (BSC0_BASE + BSC_C, BSC_C_I2CEN | BSC_C_CLEAR);
+    return FALSE;
+  }
+
+  // Read 2-byte chip ID
+  MmioWrite32 (BSC0_BASE + BSC_C, BSC_C_I2CEN | BSC_C_CLEAR);
+  MmioWrite32 (BSC0_BASE + BSC_DLEN, 2);
+  MmioWrite32 (BSC0_BASE + BSC_C, BSC_C_I2CEN | BSC_C_ST | BSC_C_READ);
+
+  for (Timeout = 20000; Timeout > 0; Timeout--) {
+    Status = MmioRead32 (BSC0_BASE + BSC_S);
+    if ((Status & (BSC_S_DONE | BSC_S_ERR | BSC_S_CLKT)) != 0) {
+      break;
+    }
+    gBS->Stall (1);
+  }
+  if (Timeout == 0 || (Status & (BSC_S_ERR | BSC_S_CLKT)) != 0 || (Status & BSC_S_RXD) == 0) {
+    MmioWrite32 (BSC0_BASE + BSC_S, BSC_S_CLKT | BSC_S_ERR | BSC_S_DONE);
+    MmioWrite32 (BSC0_BASE + BSC_C, BSC_C_I2CEN | BSC_C_CLEAR);
+    return FALSE;
+  }
+
+  Hi = (UINT8)MmioRead32 (BSC0_BASE + BSC_FIFO);
+  Lo = (UINT8)MmioRead32 (BSC0_BASE + BSC_FIFO);
+  MmioWrite32 (BSC0_BASE + BSC_S, BSC_S_DONE);
+  *Val = ((UINT16)Hi << 8) | Lo;
+  return TRUE;
+}
+
+STATIC
+UINT32
+DetectCameraSensor (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+  UINT16      ChipId;
+  UINT32      Sensor;
+
+  Sensor = RPI_CAMERA_NONE;
+  Status = mFwProtocol->SetPowerState (RPI_MBOX_POWER_DEVICE_UNICAM1, TRUE, TRUE);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_INFO, "CSI1 camera power on failed: %r\n", Status));
+    return RPI_CAMERA_NONE;
+  }
+
+  if (Bsc0ReadReg16 (0x36, 0x300A, &ChipId) && ChipId == 0x5647) {
+    Sensor = RPI_CAMERA_OV5647;
+    DEBUG ((DEBUG_INFO, "Detected CSI1 camera: OV5647 (id 0x%04x)\n", ChipId));
+  } else if (Bsc0ReadReg16 (0x10, 0x0000, &ChipId) && ChipId == 0x0219) {
+    Sensor = RPI_CAMERA_IMX219;
+    DEBUG ((DEBUG_INFO, "Detected CSI1 camera: IMX219 (id 0x%04x)\n", ChipId));
+  } else if (Bsc0ReadReg16 (0x1A, 0x0016, &ChipId) && ChipId == 0x0477) {
+    Sensor = RPI_CAMERA_IMX477;
+    DEBUG ((DEBUG_INFO, "Detected CSI1 camera: IMX477 (id 0x%04x)\n", ChipId));
+  } else if (Bsc0ReadReg16 (0x1A, 0x0016, &ChipId) && ChipId == 0x0708) {
+    Sensor = RPI_CAMERA_IMX708;
+    DEBUG ((DEBUG_INFO, "Detected CSI1 camera: IMX708 (id 0x%04x)\n", ChipId));
+  } else if (Bsc0ReadReg16 (0x1A, 0x3148, &ChipId) &&
+             ((ChipId & 0x007F) == 0x004A)) {
+    // IMX296 SENSOR_INFO is little-endian: 0x4A00 (LQ) / 0xCA00 (LL) reads as 0x004A / 0x00CA.
+    Sensor = RPI_CAMERA_IMX296;
+    DEBUG ((DEBUG_INFO, "Detected CSI1 camera: IMX296 (info 0x%04x)\n", ChipId));
+  } else if (Bsc0ReadReg16 (0x60, 0x300A, &ChipId) && ChipId == 0x9281) {
+    Sensor = RPI_CAMERA_OV9282;
+    DEBUG ((DEBUG_INFO, "Detected CSI1 camera: OV9282 (id 0x%04x)\n", ChipId));
+  } else {
+    DEBUG ((DEBUG_INFO, "No known CSI1 camera detected on BSC0\n"));
+  }
+
+  (VOID)mFwProtocol->SetPowerState (RPI_MBOX_POWER_DEVICE_UNICAM1, FALSE, TRUE);
+  return Sensor;
+}
+#endif
+
 
 STATIC EFI_STATUS
 SetupVariables (
@@ -994,6 +1132,11 @@ STATIC CONST AML_NAME_OP_REPLACE SsdtEmmcNameOpReplace[] = {
   { }
 };
 
+STATIC CONST AML_NAME_OP_REPLACE SsdtCameraNameOpReplace[] = {
+  { "CAMS", PcdToken (PcdCameraSensor) },
+  { }
+};
+
 STATIC CONST AML_NAME_OP_REPLACE DsdtNameOpReplace[] = {
 #if RESIDENT_VPU
   { "SRTE", PcdToken (PcdSdIsArasan) },
@@ -1073,6 +1216,12 @@ STATIC CONST NAMESPACE_TABLES SdtTables[] = {
     PcdToken(PcdXhciPci),
     0,
     NULL
+  },
+  {
+    SIGNATURE_64 ('R', 'P', 'I', '4', 'C', 'A', 'M', '1'),
+    PcdToken (PcdCameraSensor),
+    0,
+    SsdtCameraNameOpReplace
   },
 #endif
   {
@@ -1253,6 +1402,9 @@ ConfigInitialize (
 
   if (PcdGet32 (PcdSystemTableMode) == SYSTEM_TABLE_MODE_ACPI ||
       PcdGet32 (PcdSystemTableMode) == SYSTEM_TABLE_MODE_BOTH) {
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+    PcdSet32S (PcdCameraSensor, DetectCameraSensor ());
+#endif
     Status = LocateAndInstallAcpiFromFvConditional (&mAcpiTableFile,
                                                     &HandleDynamicNamespace);
     ASSERT_EFI_ERROR (Status);

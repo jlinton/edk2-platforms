@@ -606,7 +606,6 @@
   gRaspberryPiTokenSpaceGuid.PcdTpmEnable|L"TpmEnable"|gConfigDxeFormSetGuid|0x0|1
 
 
-
   #
   # Common UEFI ones.
   #
@@ -647,6 +646,11 @@
   # Mini-UART clock rate
   #
   gRaspberryPiTokenSpaceGuid.PcdMiniUartClockRate|500000000
+
+  #
+  # Detected CSI1 camera sensor ID (set at boot by ConfigDxe)
+  #
+  gRaspberryPiTokenSpaceGuid.PcdCameraSensor|0
 
 ################################################################################
 #

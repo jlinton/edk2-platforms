@@ -82,3 +82,5 @@
   # firmware; the TPM2 table and device are published only with TpmEnable.
   gRaspberryPiTokenSpaceGuid.PcdTpmSupported|0|UINT32|0x00000027
   gRaspberryPiTokenSpaceGuid.PcdTpmEnable|1|UINT32|0x00000028
+  # Detected CSI1 camera sensor ID (0 = none, 1 = OV5647, 2 = IMX219, 3 = IMX477, 4 = IMX708, 5 = IMX296, 6 = OV9282)
+  gRaspberryPiTokenSpaceGuid.PcdCameraSensor|0|UINT32|0x00000029

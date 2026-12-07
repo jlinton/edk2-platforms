@@ -103,6 +103,7 @@
   gRaspberryPiTokenSpaceGuid.PcdHwRtc
   gRaspberryPiTokenSpaceGuid.PcdTpmSupported
   gRaspberryPiTokenSpaceGuid.PcdTpmEnable
+  gRaspberryPiTokenSpaceGuid.PcdCameraSensor
 
 [Depex]
   gPcdProtocolGuid AND gRaspberryPiFirmwareProtocolGuid

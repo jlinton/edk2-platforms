@@ -33,6 +33,15 @@
 #define RPI_PCC_TPM_ID     9
 #define RPI_PCC_TPM_START  0x10
 #define RPI_PCC_USB_ID     10 // DWC2 USB 2.0 OTG PHY and clock
+#define RPI_PCC_CAM1_ID    11 // CSI1 (Unicam1) power domain, LP clock, CAM_GPIO and BSC0 mux
+
+#define RPI_CAMERA_NONE    0
+#define RPI_CAMERA_OV5647  1
+#define RPI_CAMERA_IMX219  2
+#define RPI_CAMERA_IMX477  3
+#define RPI_CAMERA_IMX708  4
+#define RPI_CAMERA_IMX296  5
+#define RPI_CAMERA_OV9282  6
 #define RPI_PCC_POWER_ON   1
 #define RPI_PCC_POWER_OFF  2
 #define RPI_PCC_POWER_STATE 3
@@ -204,6 +213,13 @@ typedef struct
 #define BCM2711_V3D_CORE0_BASE                  0xFEC04000
 #define BCM2711_V3D_REG_LENGTH                  0x00004000
 #define BCM2711_V3D_INTERRUPT                   106 // GIC SPI 74
+#define BCM2711_I2C0_OFFSET                     0x00205000
+#define BCM2711_I2C0_LENGTH                     0x00000020
+#define BCM2711_UNICAM1_OFFSET                  0x00801000
+#define BCM2711_UNICAM1_LENGTH                  0x00000800
+#define BCM2711_UNICAM_CMI_OFFSET               0x00802004
+#define BCM2711_UNICAM_CMI_LENGTH               0x00000004
+#define BCM2711_UNICAM1_INTERRUPT               135 // GIC SPI 103 (VC IRQ 39)
 #define BCM2836_V3D_BUS_INTERRUPT               0x2A
 #define BCM2836_DMA_INTERRUPT                   0x3B
 #define BCM2836_SPI1_INTERRUPT                  0x7D
