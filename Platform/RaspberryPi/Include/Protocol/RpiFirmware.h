@@ -177,6 +177,24 @@ EFI_STATUS
   UINTN State
   );
 
+/**
+  Ask the replacement VPU firmware whether its firmware TPM is running.
+
+  @param[out] Ready    TRUE when the TPM runs and passed its self test.
+  @param[out] CrbBase  Physical base of the TPM CRB register page.
+  @param[out] CrbSize  Size of the CRB register page in bytes.
+
+  @retval EFI_SUCCESS       The firmware answered.
+  @retval EFI_DEVICE_ERROR  The firmware does not implement the query.
+**/
+typedef
+EFI_STATUS
+(EFIAPI *GET_FTPM_INFO) (
+  OUT BOOLEAN *Ready,
+  OUT UINT32  *CrbBase,
+  OUT UINT32  *CrbSize
+  );
+
 typedef struct {
   SET_POWER_STATE        SetPowerState;
   GET_MAC_ADDRESS        GetMacAddress;
@@ -204,6 +222,7 @@ typedef struct {
   SET_CLOCK_STATE        SetClockState;
   GPIO_SET_CFG           SetGpioConfig;
   SET_LDO_REGULATOR      SetLdoRegState;
+  GET_FTPM_INFO          GetFtpmInfo;
 } RASPBERRY_PI_FIRMWARE_PROTOCOL;
 
 extern EFI_GUID gRaspberryPiFirmwareProtocolGuid;

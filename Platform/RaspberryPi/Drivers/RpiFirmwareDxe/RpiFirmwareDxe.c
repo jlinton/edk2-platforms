@@ -1557,6 +1557,66 @@ RpiFirmwareSetLdoRegState (
   return Status;
 }
 
+#pragma pack(1)
+typedef struct {
+  UINT32 Ready;
+  UINT32 CrbBase;
+  UINT32 CrbSize;
+} RPI_FW_FTPM_INFO_TAG;
+
+typedef struct {
+  RPI_FW_BUFFER_HEAD        BufferHead;
+  RPI_FW_TAG_HEAD           TagHead;
+  RPI_FW_FTPM_INFO_TAG      TagBody;
+  UINT32                    EndTag;
+} RPI_FW_GET_FTPM_INFO_CMD;
+#pragma pack()
+
+STATIC
+EFI_STATUS
+EFIAPI
+RpiFirmwareGetFtpmInfo (
+  OUT BOOLEAN *Ready,
+  OUT UINT32  *CrbBase,
+  OUT UINT32  *CrbSize
+  )
+{
+  RPI_FW_GET_FTPM_INFO_CMD     *Cmd;
+  EFI_STATUS                   Status;
+  UINT32                       Result;
+
+  if (!AcquireSpinLockOrFail (&mMailboxLock)) {
+    DEBUG ((DEBUG_ERROR, "%a: failed to acquire spinlock\n", __func__));
+    return EFI_DEVICE_ERROR;
+  }
+
+  Cmd = mDmaBuffer;
+  ZeroMem (Cmd, sizeof (*Cmd));
+
+  Cmd->BufferHead.BufferSize  = sizeof (*Cmd);
+  Cmd->BufferHead.Response    = 0;
+  Cmd->TagHead.TagId          = RPI_MBOX_GET_FTPM_INFO;
+  Cmd->TagHead.TagSize        = sizeof (Cmd->TagBody);
+  Cmd->TagHead.TagValueSize   = 0;
+  Cmd->EndTag                 = 0;
+
+  Status = MailboxTransaction (Cmd->BufferHead.BufferSize, RPI_MBOX_VC_CHANNEL, &Result);
+
+  // Raspberry Pi firmware does not know the tag: treat it as "no TPM"
+  if (EFI_ERROR (Status) ||
+      Cmd->BufferHead.Response != RPI_MBOX_RESP_SUCCESS ||
+      (Cmd->TagHead.TagValueSize & ~RPI_MBOX_VALUE_SIZE_RESPONSE_MASK) < sizeof (Cmd->TagBody)) {
+    ReleaseSpinLock (&mMailboxLock);
+    return EFI_DEVICE_ERROR;
+  }
+
+  *Ready   = Cmd->TagBody.Ready != 0;
+  *CrbBase = Cmd->TagBody.CrbBase;
+  *CrbSize = Cmd->TagBody.CrbSize;
+  ReleaseSpinLock (&mMailboxLock);
+
+  return EFI_SUCCESS;
+}
 
 STATIC RASPBERRY_PI_FIRMWARE_PROTOCOL mRpiFirmwareProtocol = {
   RpiFirmwareSetPowerState,
@@ -1584,7 +1644,8 @@ STATIC RASPBERRY_PI_FIRMWARE_PROTOCOL mRpiFirmwareProtocol = {
   RpiFirmwareGetCurrentClockState,
   RpiFirmwareSetClockState,
   RpiFirmwareNotifyGpioSetCfg,
-  RpiFirmwareSetLdoRegState
+  RpiFirmwareSetLdoRegState,
+  RpiFirmwareGetFtpmInfo
 };
 
 /**

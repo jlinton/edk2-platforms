@@ -242,6 +242,48 @@ InstallHiiPages (
   return EFI_SUCCESS;
 }
 
+//
+// The replacement VPU firmware reports whether ftpm.fd runs on VPU core 1.
+// Raspberry Pi firmware does not answer the query: no TPM. A CRB page other
+// than the one built into the TPM2 table and device is refused.
+//
+STATIC
+UINT32
+DetectFirmwareTpm (
+  VOID
+  )
+{
+  EFI_STATUS Status;
+  BOOLEAN    Ready;
+  UINT32     CrbBase;
+  UINT32     CrbSize;
+
+  Status = mFwProtocol->GetFtpmInfo (&Ready, &CrbBase, &CrbSize);
+  if (EFI_ERROR (Status) || !Ready) {
+    return 0;
+  }
+  if (CrbBase != RPI_FTPM_CRB_BASE || CrbSize != RPI_FTPM_CRB_BYTES) {
+    DEBUG ((DEBUG_ERROR, "Firmware TPM CRB at 0x%x+0x%x, ACPI expects 0x%x+0x%x: not published\n",
+            CrbBase, CrbSize, RPI_FTPM_CRB_BASE, RPI_FTPM_CRB_BYTES));
+    return 0;
+  }
+  DEBUG ((DEBUG_INFO, "Firmware TPM running, CRB at 0x%x\n", CrbBase));
+  return 1;
+}
+
+//
+// The TPM2 table and TPM device are published only when the firmware TPM
+// runs and the setup option is enabled.
+//
+STATIC
+BOOLEAN
+FirmwareTpmPublished (
+  VOID
+  )
+{
+  return PcdGet32 (PcdTpmSupported) && PcdGet32 (PcdTpmEnable);
+}
+
 
 STATIC EFI_STATUS
 SetupVariables (
@@ -381,6 +423,17 @@ SetupVariables (
       ASSERT_EFI_ERROR (Status);
     }
 
+    Size = sizeof (UINT32);
+    Status = gRT->GetVariable (L"TpmEnable",
+                               &gConfigDxeFormSetGuid,
+                               NULL, &Size, &Var32);
+    if (EFI_ERROR (Status)) {
+      Status = PcdSet32S (PcdTpmEnable, PcdGet32 (PcdTpmEnable));
+      ASSERT_EFI_ERROR (Status);
+    }
+
+    Status = PcdSet32S (PcdTpmSupported, DetectFirmwareTpm ());
+    ASSERT_EFI_ERROR (Status);
 
   } else {
     /*
@@ -392,6 +445,9 @@ SetupVariables (
      * Enable GPIO
      */
     Status = PcdSet32S (PcdEnableGpio, 1);
+    ASSERT_EFI_ERROR (Status);
+
+    Status = PcdSet32S (PcdTpmSupported, 0);
     ASSERT_EFI_ERROR (Status);
   }
 
@@ -1054,6 +1110,9 @@ HandleDynamicNamespace (
   switch (AcpiHeader->Signature) {
   case SIGNATURE_32 ('D', 'S', 'D', 'T'):
   case SIGNATURE_32 ('S', 'S', 'D', 'T'):
+    if (AcpiHeader->OemTableId == SIGNATURE_64 ('R', 'P', 'I', '4', 'F', 'T', 'P', 'M')) {
+      return FirmwareTpmPublished ();
+    }
     for (Tables = 0; SdtTables[Tables].OemTableId; Tables++) {
       if (AcpiHeader->OemTableId == SdtTables[Tables].OemTableId) {
         return VerifyUpdateTable (AcpiHeader, &SdtTables[Tables]);
@@ -1068,6 +1127,9 @@ HandleDynamicNamespace (
 #else
     return FALSE;
 #endif
+
+  case SIGNATURE_32 ('T', 'P', 'M', '2'):
+    return FirmwareTpmPublished ();
 
   case SIGNATURE_32 ('H', 'E', 'S', 'T'):
     // The VPU's error source is signalled through the Generic Event Device,

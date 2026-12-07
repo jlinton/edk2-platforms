@@ -1,0 +1,50 @@
+/** @file
+*  Trusted Platform Module 2 table (TPM2)
+*
+*  The replacement VPU firmware's development TPM (ftpm.fd on VPU core 1).
+*  Command Response Buffer interface with the ACPI start method: the OS
+*  writes CTRL_START, then calls the TPM device's _DSM start function, which
+*  rings the VPU through the AML PCC subspace (SsdtFtpm.asl). ConfigDxe
+*  installs this table only when the firmware reports the TPM running and
+*  the setup option is enabled.
+*
+*  SPDX-License-Identifier: BSD-2-Clause-Patent
+*
+**/
+
+#include <IndustryStandard/Acpi.h>
+#include <IndustryStandard/RpiMbox.h>
+#include <IndustryStandard/Tpm2Acpi.h>
+#include <Library/AcpiLib.h>
+#include <Library/PcdLib.h>
+
+#include "AcpiTables.h"
+
+#pragma pack (1)
+
+typedef struct {
+  EFI_TPM2_ACPI_TABLE                                 Header;
+  EFI_TPM2_ACPI_START_METHOD_SPECIFIC_PARAMETERS_V4   StartMethodParameters;
+} RPI_TPM2_TABLE;
+
+#pragma pack ()
+
+RPI_TPM2_TABLE Tpm2 = {
+  {
+    ACPI_HEADER (
+      EFI_ACPI_6_5_TRUSTED_COMPUTING_PLATFORM_2_TABLE_SIGNATURE,
+      RPI_TPM2_TABLE,
+      EFI_TPM2_ACPI_TABLE_REVISION_4
+    ),
+    0,                                  // Flags: client platform
+    RPI_FTPM_CRB_CONTROL_AREA,          // AddressOfControlArea
+    EFI_TPM2_ACPI_TABLE_START_METHOD_COMMAND_RESPONSE_BUFFER_INTERFACE_WITH_ACPI,
+  },
+  { { 0 } },                            // no start method parameters
+};
+
+//
+// Reference the table being generated to prevent the optimizer from removing the
+// data structure from the executable
+//
+VOID* CONST ReferenceAcpiTable = &Tpm2;

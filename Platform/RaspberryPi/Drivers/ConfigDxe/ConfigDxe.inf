@@ -101,6 +101,8 @@
   gRaspberryPiTokenSpaceGuid.PcdXhciReload
   gRaspberryPiTokenSpaceGuid.PcdEnableGpio
   gRaspberryPiTokenSpaceGuid.PcdHwRtc
+  gRaspberryPiTokenSpaceGuid.PcdTpmSupported
+  gRaspberryPiTokenSpaceGuid.PcdTpmEnable
 
 [Depex]
   gPcdProtocolGuid AND gRaspberryPiFirmwareProtocolGuid

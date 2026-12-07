@@ -183,6 +183,15 @@
 
 #define RPI_MBOX_GET_DMA_CHANNELS                             0x00060001
 
+// Replacement VPU firmware only (not Raspberry Pi firmware): firmware TPM on
+// VPU core 1. Response: ready (1/0), CRB base, CRB bytes.
+#define RPI_MBOX_GET_FTPM_INFO                                0x00ff0001
+// Its CRB register page, also built into the TPM2 table and TPM device.
+// The control area is at offset 0x40.
+#define RPI_FTPM_CRB_BASE                                     0x3B851000
+#define RPI_FTPM_CRB_BYTES                                    0x1000
+#define RPI_FTPM_CRB_CONTROL_AREA                             (RPI_FTPM_CRB_BASE + 0x40)
+
 #define RPI_MBOX_POWER_STATE_ENABLE                           BIT0
 #define RPI_MBOX_POWER_STATE_WAIT                             BIT1
 

@@ -28,6 +28,10 @@
 #define RPI_PCC_AUDIO_ID   6  // analogue audio LDO
 #define RPI_PCC_PCIE_ID    7  // PCIe, the VL805 (USB) and the Ethernet PHY's reset
 #define RPI_PCC_V3D_ID     8  // V3D clock, reset and AXI bridges
+// Firmware TPM on VPU core 1: PCRQ (RPI_PCC_TPM_ID, RPI_PCC_TPM_START, 0)
+// wakes it to serve the CRB start just written (SsdtFtpm.asl).
+#define RPI_PCC_TPM_ID     9
+#define RPI_PCC_TPM_START  0x10
 #define RPI_PCC_POWER_ON   1
 #define RPI_PCC_POWER_OFF  2
 #define RPI_PCC_POWER_STATE 3

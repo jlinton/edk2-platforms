@@ -39,6 +39,8 @@
   Pptt.aslc
   Pcct.aslc
   Hest.aslc
+  Tpm2.aslc
+  SsdtFtpm.asl
   SsdtThermal.asl
   Xhci.asl
   Pci.asl

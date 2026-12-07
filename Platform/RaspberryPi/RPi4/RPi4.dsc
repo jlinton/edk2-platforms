@@ -595,6 +595,17 @@
   #
   gRaspberryPiTokenSpaceGuid.PcdHwRtc|L"HwRtc"|gConfigDxeFormSetGuid|0x0|0
 
+  # Firmware TPM (ftpm.fd on VPU core 1)
+  #
+  # TpmSupported: set each boot from the VPU firmware (1 = running)
+  # TpmEnable: publish the TPM2 table and device when supported
+  #   0  - No
+  #   1  - Yes
+  #
+  gRaspberryPiTokenSpaceGuid.PcdTpmSupported|L"TpmSupported"|gConfigDxeFormSetGuid|0x0|0
+  gRaspberryPiTokenSpaceGuid.PcdTpmEnable|L"TpmEnable"|gConfigDxeFormSetGuid|0x0|1
+
+
 
   #
   # Common UEFI ones.

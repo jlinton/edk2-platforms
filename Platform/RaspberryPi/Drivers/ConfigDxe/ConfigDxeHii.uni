@@ -78,6 +78,11 @@
 #string STR_ADVANCED_ENABLEHWRTC_DISABLE #language en-US "Disabled"
 #string STR_ADVANCED_ENABLEHWRTC_ENABLE  #language en-US "Enable"
 
+#string STR_ADVANCED_TPM_PROMPT  #language en-US "Firmware TPM (ACPI)"
+#string STR_ADVANCED_TPM_HELP    #language en-US "Publish the VPU firmware TPM (ftpm.fd on the SD card) to the OS through the ACPI TPM2 table. Development only: not a secure TPM. Unavailable when ftpm.fd is not running."
+#string STR_ADVANCED_TPM_DISABLE #language en-US "Disabled"
+#string STR_ADVANCED_TPM_ENABLE  #language en-US "Enabled"
+
 
 #string STR_ADVANCED_ASSET_TAG_PROMPT #language en-US "Asset Tag"
 #string STR_ADVANCED_ASSET_TAG_HELP   #language en-US "Set the system Asset Tag"

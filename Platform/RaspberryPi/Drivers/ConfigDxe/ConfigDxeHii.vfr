@@ -76,6 +76,16 @@ formset
       name  = HwRtc,
       guid  = CONFIGDXE_FORM_SET_GUID;
 
+    efivarstore ADVANCED_TPM_VARSTORE_DATA,
+      attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
+      name  = TpmSupported,
+      guid  = CONFIGDXE_FORM_SET_GUID;
+
+    efivarstore ADVANCED_TPM_VARSTORE_DATA,
+      attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
+      name  = TpmEnable,
+      guid  = CONFIGDXE_FORM_SET_GUID;
+
     efivarstore SYSTEM_TABLE_MODE_VARSTORE_DATA,
       attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
       name  = SystemTableMode,
@@ -273,6 +283,16 @@ formset
               flags       = NUMERIC_SIZE_4 | INTERACTIVE | RESET_REQUIRED,
               option text = STRING_TOKEN(STR_ADVANCED_ENABLEHWRTC_DISABLE), value = 0, flags = DEFAULT;
               option text = STRING_TOKEN(STR_ADVANCED_ENABLEHWRTC_ENABLE), value = 1, flags = 0;
+          endoneof;
+        endif;
+
+        grayoutif ideqval TpmSupported.Value == 0 OR ideqval SystemTableMode.Mode == SYSTEM_TABLE_MODE_DT;
+          oneof varid = TpmEnable.Value,
+              prompt      = STRING_TOKEN(STR_ADVANCED_TPM_PROMPT),
+              help        = STRING_TOKEN(STR_ADVANCED_TPM_HELP),
+              flags       = NUMERIC_SIZE_4 | INTERACTIVE | RESET_REQUIRED,
+              option text = STRING_TOKEN(STR_ADVANCED_TPM_DISABLE), value = 0, flags = 0;
+              option text = STRING_TOKEN(STR_ADVANCED_TPM_ENABLE), value = 1, flags = DEFAULT;
           endoneof;
         endif;
 

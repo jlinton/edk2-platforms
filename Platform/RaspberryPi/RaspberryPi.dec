@@ -78,3 +78,7 @@
   gRaspberryPiTokenSpaceGuid.PcdXhciReload|0|UINT32|0x00000024
   gRaspberryPiTokenSpaceGuid.PcdEnableGpio|0|UINT32|0x00000025
   gRaspberryPiTokenSpaceGuid.PcdHwRtc|0|UINT32|0x00000026
+  # Firmware TPM on VPU core 1: TpmSupported is set each boot from the VPU
+  # firmware; the TPM2 table and device are published only with TpmEnable.
+  gRaspberryPiTokenSpaceGuid.PcdTpmSupported|0|UINT32|0x00000027
+  gRaspberryPiTokenSpaceGuid.PcdTpmEnable|1|UINT32|0x00000028
