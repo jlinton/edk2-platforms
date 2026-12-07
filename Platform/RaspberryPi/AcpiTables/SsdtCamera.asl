@@ -45,8 +45,6 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         Return (0xF)
       }
 
-      Name (_PR0, Package () { \_SB.CMPW })
-
       Name (RBUF, ResourceTemplate ()
       {
         MEMORY32FIXED (ReadWrite, 0, BCM2711_I2C0_LENGTH, RMEM)
@@ -74,6 +72,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         }
 
         Name (_PR0, Package () { \_SB.CMPW })
+        Name (_PR3, Package () {})
 
         Name (_CRS, ResourceTemplate ()
         {
@@ -142,6 +141,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         }
 
         Name (_PR0, Package () { \_SB.CMPW })
+        Name (_PR3, Package () {})
 
         Name (_CRS, ResourceTemplate ()
         {
@@ -211,6 +211,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         }
 
         Name (_PR0, Package () { \_SB.CMPW })
+        Name (_PR3, Package () {})
 
         Name (_CRS, ResourceTemplate ()
         {
@@ -280,6 +281,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         }
 
         Name (_PR0, Package () { \_SB.CMPW })
+        Name (_PR3, Package () {})
 
         Name (_CRS, ResourceTemplate ()
         {
@@ -349,6 +351,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         }
 
         Name (_PR0, Package () { \_SB.CMPW })
+        Name (_PR3, Package () {})
 
         Name (_CRS, ResourceTemplate ()
         {
@@ -416,6 +419,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
         }
 
         Name (_PR0, Package () { \_SB.CMPW })
+        Name (_PR3, Package () {})
 
         Name (_CRS, ResourceTemplate ()
         {
@@ -490,6 +494,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4CAM1", 1)
       }
 
       Name (_PR0, Package () { \_SB.CMPW })
+      Name (_PR3, Package () {})
 
       Name (RBUF, ResourceTemplate ()
       {
