@@ -55,6 +55,7 @@
 
 #define RPI_PCC_DOORBELL   0xFE00B848
 #define RPI_PCC_BYTES      24
+#define RPI_PCC_CPPC_IRQ   73
 
 // Extended initiator subspace for AML and its independent completion IRQ.
 #define RPI_PCC_AML_ID     1

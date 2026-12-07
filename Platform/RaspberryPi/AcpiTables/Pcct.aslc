@@ -18,9 +18,11 @@
 
 typedef struct {
   EFI_ACPI_6_3_PLATFORM_COMMUNICATION_CHANNEL_TABLE_HEADER    Header;
-  EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC                          Subspace0;  // processor frequency
 #if RESIDENT_VPU
+  EFI_ACPI_6_3_PCCT_SUBSPACE_2_HW_REDUCED_COMMUNICATIONS      Subspace0;  // processor frequency
   EFI_ACPI_6_3_PCCT_SUBSPACE_3_EXTENDED_PCC                    Subspace1;  // AML commands
+#else
+  EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC                          Subspace0;  // processor frequency
 #endif
 } PI_PLATFORM_COMM_CHANNEL_TABLE;
 
@@ -43,6 +45,24 @@ PI_PLATFORM_COMM_CHANNEL_TABLE Pcct = {
 #endif
     0, // Reserved
   },
+#if RESIDENT_VPU
+  {
+    .Type = EFI_ACPI_6_3_PCCT_SUBSPACE_TYPE_2_HW_REDUCED_COMMUNICATIONS,
+    .Length = sizeof (EFI_ACPI_6_3_PCCT_SUBSPACE_2_HW_REDUCED_COMMUNICATIONS),
+    .PlatformInterrupt = RPI_PCC_CPPC_IRQ,
+    .BaseAddress = RPI_PCC_CPPC_BASE,
+    .AddressLength = RPI_PCC_BYTES,
+    .DoorbellRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_DOORBELL },
+    .DoorbellPreserve = 0,
+    .DoorbellWrite = 1,
+    .NominalLatency = 100,
+    .MaximumPeriodicAccessRate = 0,
+    .MinimumRequestTurnaroundTime = 100,
+    .PlatformInterruptAckRegister = { EFI_ACPI_6_3_SYSTEM_MEMORY, 32, 0, 3, RPI_PCC_ACK },
+    .PlatformInterruptAckPreserve = 0,
+    .PlatformInterruptAckWrite = 2,
+  },
+#else
   {
     EFI_ACPI_6_3_PCCT_SUBSPACE_TYPE_GENERIC,
     sizeof(EFI_ACPI_6_3_PCCT_SUBSPACE_GENERIC),
@@ -56,6 +76,7 @@ PI_PLATFORM_COMM_CHANNEL_TABLE Pcct = {
     0,              // MaximumPeriodicAccessRate;
     100,            // MinimumRequestTurnaroundTime;
   },
+#endif
 #if RESIDENT_VPU
   {
     .Type = EFI_ACPI_6_3_PCCT_SUBSPACE_TYPE_3_EXTENDED_PCC,
