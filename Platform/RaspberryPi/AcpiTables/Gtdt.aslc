@@ -15,7 +15,18 @@
 #include "AcpiTables.h"
 
 #define RPI_GTDT_GLOBAL_FLAGS           0
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+//
+// The core and cluster power-down states keep the core's timers running and
+// able to wake it (nothing loses power; TF-A waits in WFI), so the OS needs
+// no broadcast timer to enter them. Without this flag Linux holds one core
+// out of those states as its timekeeper and the cluster never goes idle.
+//
+#define RPI_GTDT_GTIMER_FLAGS           (EFI_ACPI_6_3_GTDT_TIMER_FLAG_TIMER_INTERRUPT_POLARITY | \
+                                         EFI_ACPI_6_3_GTDT_TIMER_FLAG_ALWAYS_ON_CAPABILITY)
+#else
 #define RPI_GTDT_GTIMER_FLAGS           EFI_ACPI_6_3_GTDT_TIMER_FLAG_TIMER_INTERRUPT_POLARITY
+#endif
 
 #pragma pack (1)
 

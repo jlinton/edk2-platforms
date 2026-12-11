@@ -118,6 +118,19 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       Return (Arg3)
     }
 
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+    // The four cores sit in a processor container so that an idle state of
+    // the whole cluster can be described (CLPI below).
+    Device (CLU0)
+    {
+      Name (_HID, "ACPI0010")
+      Name (_UID, 0x100)
+      Method (_LPI)
+      {
+        Return (CLPI)
+      }
+#endif
+
     Device (CPU0)
     {
       Name (_HID, "ACPI0007")
@@ -208,6 +221,10 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       })
 #endif
     }
+
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+    } // CLU0
+#endif
 
     //
     // GPU device container describes the DMA translation required
@@ -566,7 +583,11 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
 #else
         Name (_TZP, 10)                   //The OSPM must poll this device every 1 seconds
 #endif
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+        Name (_PSL, Package () { \_SB_.CLU0.CPU0, \_SB_.CLU0.CPU1, \_SB_.CLU0.CPU2, \_SB_.CLU0.CPU3 })
+#else
         Name (_PSL, Package () { \_SB_.CPU0, \_SB_.CPU1, \_SB_.CPU2, \_SB_.CPU3 })
+#endif
       }
     }
 
@@ -604,13 +625,42 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
         1,     // Flags: enabled
         1,     // Architectural context lost: core
         0,     // Residency counter frequency
-        0,     // Enabled parent state: none
+        1,     // Enabled parent state: the cluster power-down in CLPI
         // Entry method: PSCI CPU_SUSPEND, power_state 0x00010002
         // (power-down type, power level 0, state ID 2)
         ResourceTemplate () { Register (FFixedHW, 0x20, 0x00, 0x0000000000010002, 0x03) },
         ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Residency counter
         ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Usage counter
         "core power-down",
+      },
+    })
+
+    // Idle state of the whole cluster, on the processor container CLU0. A
+    // core asks for it together with its own power-down: the entry value
+    // here is added to the core state's, giving PSCI power_state 0x01010022
+    // (power-down type, power level 1, state ID 0x22), and TF-A grants the
+    // cluster part once all four cores have asked. TF-A takes that state as
+    // it takes the core power-down, so it saves nothing today. It is where
+    // the VPU is to stop the cluster clock, put the SDRAM into self-refresh
+    // and stop the PLLs. The residency and latency are placeholders until
+    // that sequence exists and has been timed.
+    Name (CLPI, Package ()
+    {
+      0, // Version
+      1, // Level index
+      1, // Number of states
+      Package ()
+      {
+        1000000, // Minimum residency, us (placeholder)
+        50000,   // Worst-case wake-up latency, us (placeholder)
+        1,       // Flags: enabled
+        1,       // Architectural context lost: core
+        0,       // Residency counter frequency
+        0,       // Enabled parent state: none
+        0x01000020, // Entry method: added to the core state's power_state
+        ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Residency counter
+        ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }, // Usage counter
+        "cluster power-down",
       },
     })
 

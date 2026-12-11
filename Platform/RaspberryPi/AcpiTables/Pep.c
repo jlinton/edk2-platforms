@@ -17,7 +17,11 @@ PEP_PROCESSOR_TABLE_PLAT RpiProcessors = {
   1, // NumberProcessors
   {  // ProcessorInfo
     { // [0]
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+      L"\\_SB.CLU0.CPU0", // DevicePath, wchar_t[16]
+#else
       L"\\_SB.CPU0", // DevicePath, wchar_t[16]
+#endif
       0, // FeedbackCounterCount
       0x00000000, // Flags
       0, // NumberIdleStates
