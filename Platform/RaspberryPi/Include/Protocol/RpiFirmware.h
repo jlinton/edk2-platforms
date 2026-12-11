@@ -195,6 +195,23 @@ EFI_STATUS
   OUT UINT32  *CrbSize
   );
 
+/**
+  Select the HDMI port that the framebuffer requests of the replacement VPU
+  firmware apply to, and report whether a monitor answers on it.
+
+  @param[in]  Display         HDMI port, 0 or 1.
+  @param[out] MonitorPresent  TRUE when the port's monitor returned its EDID.
+
+  @retval EFI_SUCCESS       The port is selected.
+  @retval EFI_DEVICE_ERROR  The firmware does not implement the selection.
+**/
+typedef
+EFI_STATUS
+(EFIAPI *SELECT_DISPLAY) (
+  IN  UINT32  Display,
+  OUT BOOLEAN *MonitorPresent
+  );
+
 typedef struct {
   SET_POWER_STATE        SetPowerState;
   GET_MAC_ADDRESS        GetMacAddress;
@@ -223,6 +240,7 @@ typedef struct {
   GPIO_SET_CFG           SetGpioConfig;
   SET_LDO_REGULATOR      SetLdoRegState;
   GET_FTPM_INFO          GetFtpmInfo;
+  SELECT_DISPLAY         SelectDisplay;
 } RASPBERRY_PI_FIRMWARE_PROTOCOL;
 
 extern EFI_GUID gRaspberryPiFirmwareProtocolGuid;

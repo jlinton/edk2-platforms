@@ -153,6 +153,7 @@
 #define RPI_MBOX_GET_FB_PALETTE                               0x0004000b
 #define RPI_MBOX_GET_FB_TOUCHBUF                              0x0004000f
 #define RPI_MBOX_GET_FB_GPIOVIRTBUF                           0x00040010
+#define RPI_MBOX_GET_NUM_DISPLAYS                             0x00040013
 
 #define RPI_MBOX_TEST_FB_PHYSICAL_WIDTH_HEIGHT                0x00044003
 #define RPI_MBOX_TEST_FB_VIRTUAL_WIDTH_HEIGHT                 0x00044004
@@ -174,6 +175,7 @@
 #define RPI_MBOX_SET_FB_OVERSCAN                              0x0004800a
 #define RPI_MBOX_SET_FB_PALET TE                              0x0004800b
 #define RPI_MBOX_VCHIQ_INIT                                   0x00048010
+#define RPI_MBOX_SET_DISPLAY_NUM                              0x00048013
 #define RPI_MBOX_SET_FB_TOUCHBUF                              0x0004801f
 #define RPI_MBOX_SET_FB_GPIOVIRTBUF                           0x00048020
 #define RPI_MBOX_SET_FB_VSYNC                                 0x0004800e

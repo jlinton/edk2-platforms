@@ -389,6 +389,10 @@ DisplayDxeInitialize (
   )
 {
   EFI_STATUS Status;
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  UINT32     Port;
+  BOOLEAN    MonitorPresent;
+#endif
 
   Status = gBS->LocateProtocol (&gRaspberryPiFirmwareProtocolGuid, NULL,
                   (VOID**)&mFwProtocol);
@@ -403,6 +407,23 @@ DisplayDxeInitialize (
   if (EFI_ERROR (Status)) {
     return Status;
   }
+
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+  //
+  // Use the first HDMI port with a monitor on it; port 0 when neither has one.
+  //
+  for (Port = 0; Port < 2; Port++) {
+    Status = mFwProtocol->SelectDisplay (Port, &MonitorPresent);
+    if (!EFI_ERROR (Status) && MonitorPresent) {
+      break;
+    }
+  }
+  if (Port == 2) {
+    Port = 0;
+    (VOID)mFwProtocol->SelectDisplay (Port, &MonitorPresent);
+  }
+  DEBUG ((DEBUG_INFO, "Display on HDMI%u\n", Port));
+#endif
 
   // Query the current display resolution from mailbox
   Status = mFwProtocol->GetFBSize (&mBootWidth, &mBootHeight);

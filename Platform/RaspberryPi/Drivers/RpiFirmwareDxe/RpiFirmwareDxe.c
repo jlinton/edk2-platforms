@@ -1618,6 +1618,69 @@ RpiFirmwareGetFtpmInfo (
   return EFI_SUCCESS;
 }
 
+#pragma pack(1)
+typedef struct {
+  RPI_FW_BUFFER_HEAD        BufferHead;
+  RPI_FW_TAG_HEAD           SelectHead;
+  UINT32                    Display;
+  RPI_FW_TAG_HEAD           EdidHead;
+  UINT32                    EdidBlock;
+  UINT32                    EdidStatus;
+  UINT8                     Edid[128];
+  UINT32                    EndTag;
+} RPI_FW_SELECT_DISPLAY_CMD;
+#pragma pack()
+
+STATIC
+EFI_STATUS
+EFIAPI
+RpiFirmwareSelectDisplay (
+  IN  UINT32  Display,
+  OUT BOOLEAN *MonitorPresent
+  )
+{
+  RPI_FW_SELECT_DISPLAY_CMD    *Cmd;
+  EFI_STATUS                   Status;
+  UINT32                       Result;
+
+  if (!AcquireSpinLockOrFail (&mMailboxLock)) {
+    DEBUG ((DEBUG_ERROR, "%a: failed to acquire spinlock\n", __func__));
+    return EFI_DEVICE_ERROR;
+  }
+
+  Cmd = mDmaBuffer;
+  ZeroMem (Cmd, sizeof (*Cmd));
+
+  Cmd->BufferHead.BufferSize   = sizeof (*Cmd);
+  Cmd->BufferHead.Response     = 0;
+  Cmd->SelectHead.TagId        = RPI_MBOX_SET_DISPLAY_NUM;
+  Cmd->SelectHead.TagSize      = sizeof (Cmd->Display);
+  Cmd->SelectHead.TagValueSize = 0;
+  Cmd->Display                 = Display;
+  // The first EDID block of the port just selected: its status is 0 when a monitor returned it
+  Cmd->EdidHead.TagId          = RPI_MBOX_GET_EDID_BLOCK;
+  Cmd->EdidHead.TagSize        = sizeof (Cmd->EdidBlock) + sizeof (Cmd->EdidStatus) + sizeof (Cmd->Edid);
+  Cmd->EdidHead.TagValueSize   = 0;
+  Cmd->EdidBlock               = 0;
+  Cmd->EdidStatus              = 1;
+  Cmd->EndTag                  = 0;
+
+  Status = MailboxTransaction (Cmd->BufferHead.BufferSize, RPI_MBOX_VC_CHANNEL, &Result);
+
+  if (EFI_ERROR (Status) ||
+      Cmd->BufferHead.Response != RPI_MBOX_RESP_SUCCESS ||
+      (Cmd->SelectHead.TagValueSize & RPI_MBOX_VALUE_SIZE_RESPONSE_MASK) == 0) {
+    ReleaseSpinLock (&mMailboxLock);
+    return EFI_DEVICE_ERROR;
+  }
+
+  *MonitorPresent = (Cmd->EdidHead.TagValueSize & RPI_MBOX_VALUE_SIZE_RESPONSE_MASK) != 0 &&
+                    Cmd->EdidStatus == 0;
+  ReleaseSpinLock (&mMailboxLock);
+
+  return EFI_SUCCESS;
+}
+
 STATIC RASPBERRY_PI_FIRMWARE_PROTOCOL mRpiFirmwareProtocol = {
   RpiFirmwareSetPowerState,
   RpiFirmwareGetMacAddress,
@@ -1645,7 +1708,8 @@ STATIC RASPBERRY_PI_FIRMWARE_PROTOCOL mRpiFirmwareProtocol = {
   RpiFirmwareSetClockState,
   RpiFirmwareNotifyGpioSetCfg,
   RpiFirmwareSetLdoRegState,
-  RpiFirmwareGetFtpmInfo
+  RpiFirmwareGetFtpmInfo,
+  RpiFirmwareSelectDisplay
 };
 
 /**
