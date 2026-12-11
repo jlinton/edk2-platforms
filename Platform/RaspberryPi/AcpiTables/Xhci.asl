@@ -102,6 +102,8 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4XHCI", 2)
         // and puts its configuration back on the way up.
         Name (_PR0, Package () { \_SB.PCIP })
         Name (_PR3, Package () {})
+        // Keep PCIP on in S0 idle while the host controller is armed for wake.
+        Name (_S0W, Zero)
 #endif
 
         Method (_CRS, 0, Serialized) { // _CRS: Current Resource Settings
@@ -121,7 +123,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPI4XHCI", 2)
                     ,
                     MMIO
                     )
-                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, ) {
+                Interrupt (ResourceConsumer, Level, ActiveHigh, ExclusiveAndWake, ,, ) {
                     175
                 }
             })
