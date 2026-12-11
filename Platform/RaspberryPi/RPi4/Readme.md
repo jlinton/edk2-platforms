@@ -262,16 +262,17 @@ setvar AssetTag -guid CD7CC258-31DB-22E6-9F22-63B0B8EED6B5 -bs -rt -nv =L"ASSET-
 
 ## Signed system firmware updates
 
-Resident VPU builds can expose the Raspberry Pi 4 system firmware resource
-`46c86ec0-fd8d-48e5-bebc-4870122c3fc7` through ESRT. Build with
-`RESIDENT_VPU=1`, `SPI_VARIABLES=1`, and
-`-D RPI4_CAPSULE_CERT=/absolute/path/to/CapsuleCert.inc` to enable it.
-Set `-D RPI4_FW_VERSION=<version>` to an increasing integer for each release.
-The build expects the packed resident EEPROM layout with the variable volume
-at `0x50000`.
+Every build with `SPI_VARIABLES=1` (the default) exposes the Raspberry Pi 4
+system firmware resource `46c86ec0-fd8d-48e5-bebc-4870122c3fc7` through
+ESRT and accepts signed capsules. Set `-D RPI4_FW_VERSION=<version>` to an
+increasing integer for each release. The build expects the packed resident
+EEPROM layout with the variable volume at `0x50000`.
 
-Convert the public capsule signing root to EDK II's certificate PCD using
-BaseTools.
+Without `RPI4_CAPSULE_CERT` the build trusts EDK II's published test root
+(`BaseTools/Source/Python/Pkcs7Sign`), FmpDxe logs `Test key detected`, and
+anyone can sign a capsule the board accepts: use that for development only.
+For a release, convert the public capsule signing root to EDK II's
+certificate PCD using BaseTools and name it in `RPI4_CAPSULE_CERT`.
 
 ```sh
 openssl x509 -in root.pem -outform DER -out root.der
@@ -281,14 +282,16 @@ python3 edk2/BaseTools/Scripts/BinToPcd.py -i root.der \
 RPI4_CAPSULE_CERT="$PWD/CapsuleCert.inc" RPI4_FW_VERSION=2 ./build_rpi.sh
 ```
 
-Prepare the payload with the new `RPI_EFI.fd`, the packed resident
-`pieeprom.bin` for that board, and its 64-bit serial number from the UEFI
-boot log. The EEPROM packer applies the board's boot authentication before
-capsule signing. Keep the capsule signing keys on the build host.
+Prepare the payload with the new `RPI_EFI.fd` and the packed resident
+`pieeprom.bin`. The EEPROM packer applies the boot authentication before
+capsule signing; the boards that run this firmware share that key, so one
+payload serves all of them. Add `--serial "$board_serial"` (the 64-bit
+serial number from the UEFI boot log) to make a capsule that only that
+board accepts. Keep the capsule signing keys on the build host.
 
 ```sh
 python3 edk2-platforms/Platform/RaspberryPi/RPi4/CreateCapsulePayload.py \
-  --fd RPI_EFI.fd --eeprom pieeprom.bin --serial "$board_serial" \
+  --fd RPI_EFI.fd --eeprom pieeprom.bin \
   --output RPi4.payload
 PYTHON_COMMAND=python3 edk2/BaseTools/BinWrappers/PosixLike/GenerateCapsule \
   -e RPi4.payload -o RPi4.cap --guid 46c86ec0-fd8d-48e5-bebc-4870122c3fc7 \

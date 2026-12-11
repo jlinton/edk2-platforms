@@ -189,7 +189,7 @@ READ_LOCK_STATUS   = TRUE
   INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
   INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
   INF MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
-!if $(RPI4_CAPSULE_UPDATE) == TRUE
+!if $(SPI_VARIABLES) == 1
   INF MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
   INF FILE_GUID = $(RPI4_SYSTEM_FW_GUID) FmpDevicePkg/FmpDxe/FmpDxe.inf
 !endif

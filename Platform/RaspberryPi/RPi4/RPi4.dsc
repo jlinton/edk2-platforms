@@ -38,11 +38,12 @@
   DEFINE PCC_LEGACY_LAYOUT       = 0
   DEFINE RPI4_FW_VERSION         = 1
   DEFINE RPI4_SYSTEM_FW_GUID     = 46c86ec0-fd8d-48e5-bebc-4870122c3fc7
-  DEFINE RPI4_CAPSULE_CERT       = NONE
-  DEFINE RPI4_CAPSULE_UPDATE     = FALSE
-!if $(SPI_VARIABLES) == 1 && "$(RPI4_CAPSULE_CERT)" != "NONE"
-  DEFINE RPI4_CAPSULE_UPDATE     = TRUE
-!endif
+  #
+  # Root certificate that capsules must chain to. The default is EDK II's
+  # published test root, which anyone can sign for: a release build names
+  # its own certificate include here.
+  #
+  DEFINE RPI4_CAPSULE_CERT       = BaseTools/Source/Python/Pkcs7Sign/TestRoot.cer.gFmpDevicePkgTokenSpaceGuid.PcdFmpDevicePkcs7CertBufferXdr.inc
 
 !ifndef TFA_BUILD_ARTIFACTS
   #
@@ -232,7 +233,7 @@
   # Runtime debug messages may crash an OS unless serial output to MMIO mapped UARTs is inhibited
   DebugLib|MdePkg/Library/DxeRuntimeDebugLibSerialPort/DxeRuntimeDebugLibSerialPort.inf
   MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
-!if $(RPI4_CAPSULE_UPDATE) == TRUE
+!if $(SPI_VARIABLES) == 1
   CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibFmp/DxeRuntimeCapsuleLib.inf
 !else
   CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibNull/DxeCapsuleLibNull.inf
@@ -281,7 +282,7 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwarePerformanceDataTableS3Support|FALSE
 
 [PcdsFixedAtBuild.common]
-!if $(RPI4_CAPSULE_UPDATE) == TRUE
+!if $(SPI_VARIABLES) == 1
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleOnDiskSupport|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleEmbeddedDriverSupport|FALSE
   gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleFmpSupport|TRUE
@@ -709,7 +710,7 @@
 !endif
   SecurityPkg/Hash2DxeCrypto/Hash2DxeCrypto.inf
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
-!if $(RPI4_CAPSULE_UPDATE) == TRUE
+!if $(SPI_VARIABLES) == 1
   MdeModulePkg/Universal/EsrtFmpDxe/EsrtFmpDxe.inf
   FmpDevicePkg/FmpDxe/FmpDxe.inf {
     <Defines>
@@ -802,7 +803,7 @@
   MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
   MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
   MdeModulePkg/Universal/DriverHealthManagerDxe/DriverHealthManagerDxe.inf
-!if $(RPI4_CAPSULE_UPDATE) == TRUE
+!if $(SPI_VARIABLES) == 1
   MdeModulePkg/Universal/BdsDxe/BdsDxe.inf {
     <LibraryClasses>
       CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibFmp/DxeCapsuleLib.inf

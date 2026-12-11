@@ -58,9 +58,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fd", type=Path, required=True, help="RPi4 RPI_EFI.fd")
     parser.add_argument("--eeprom", type=Path, required=True,
-                        help="packed resident pieeprom.bin for the target board")
-    parser.add_argument("--serial", type=lambda value: int(value, 16), required=True,
-                        help="target board serial number in hexadecimal")
+                        help="packed resident pieeprom.bin")
+    parser.add_argument("--serial", type=lambda value: int(value, 16), default=0,
+                        help="accept only the board with this serial number "
+                             "(hexadecimal); default: any board running this firmware")
     parser.add_argument("--migrate", action="store_true",
                         help="produce a first-install payload for stock EEPROM")
     parser.add_argument("--output", type=Path, required=True)
@@ -70,8 +71,8 @@ def main():
         fd = args.fd.read_bytes()
         if len(fd) != FD_SIZE or fd[0x20028:0x2002C] != b"_FVH":
             raise ValueError("expected a complete RPi4 RPI_EFI.fd")
-        if not 0 < args.serial < 1 << 64:
-            raise ValueError("board serial must fit in 64 bits and be nonzero")
+        if not 0 <= args.serial < 1 << 64:
+            raise ValueError("board serial must fit in 64 bits")
         boot_records = extract_boot_records(args.eeprom.read_bytes())
         version = 2 if args.migrate else 1
         header = struct.pack("<4sIQ", b"RPU1", version, args.serial)

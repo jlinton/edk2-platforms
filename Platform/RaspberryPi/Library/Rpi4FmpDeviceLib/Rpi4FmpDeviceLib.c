@@ -491,9 +491,15 @@ ValidatePayload (
     return Status;
   }
 
-  Status = Firmware->GetSerial (&Serial);
-  if (EFI_ERROR (Status) || (Serial != Header.BoardSerial)) {
-    return EFI_UNSUPPORTED;
+  //
+  // A zero serial marks a payload for any board that runs this firmware.
+  // Its boot record is authenticated with the key those boards share.
+  //
+  if (Header.BoardSerial != 0) {
+    Status = Firmware->GetSerial (&Serial);
+    if (EFI_ERROR (Status) || (Serial != Header.BoardSerial)) {
+      return EFI_UNSUPPORTED;
+    }
   }
 
   Status = gBS->LocateProtocol (&gRaspberryPiBootFlashProtocolGuid, NULL, (VOID **)Flash);
