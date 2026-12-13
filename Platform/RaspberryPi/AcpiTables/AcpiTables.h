@@ -17,7 +17,7 @@
 #include <IndustryStandard/Acpi.h>
 
 // Resident VPU PCC shared memory and ARM-to-VPU doorbell 2.
-#define RPI_PCC_CPPC_BASE  0x3B850000
+#define RPI_PCC_CPPC_BASE  0x37850000
 #define RPI_PCC_FAN_ID     1
 #define RPI_PCC_WLAN_ID    2
 #define RPI_PCC_BT_ID      3
@@ -68,9 +68,9 @@
 
 // Extended initiator subspace for AML and its independent completion IRQ.
 #define RPI_PCC_AML_ID     1
-#define RPI_PCC_AML_BASE   0x3B850180
+#define RPI_PCC_AML_BASE   0x37850180
 #define RPI_PCC_AML_BYTES  24
-#define RPI_PCC_AML_STATUS 0x3B850198
+#define RPI_PCC_AML_STATUS 0x37850198
 #define RPI_PCC_AML_DOORBELL 0xFE00B84C
 #define RPI_PCC_ACK        0xFE00B3F4
 #define RPI_PCC_IRQ        72
@@ -81,11 +81,11 @@
 #define RPI_GED_PENDING    4
 // Event counts kept by the VPU, one 32-bit word per kind of event:
 // hardware error records, then temperature changes.
-#define RPI_GED_EVENTS     0x3B850210
+#define RPI_GED_EVENTS     0x37850210
 
 // Hardware error reports from the VPU (HEST generic error source): a cell
 // holding the address of the error status block, and the block's size.
-#define RPI_GHES_ADDRESS   0x3B850200
+#define RPI_GHES_ADDRESS   0x37850200
 #define RPI_GHES_BYTES     0x100
 
 // The ASL compiler can't perform arithmetic on MEMORY32FIXED ()
