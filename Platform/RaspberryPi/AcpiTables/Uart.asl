@@ -159,30 +159,33 @@ Device(BTH0)
 
     Method (_ON, 0, Serialized)
     {
-      If (\_SB.PCRQ (RPI_PCC_BT_ID, One, Zero)) {
-        Sleep (100) // Allow the controller to come out of reset.
-        If (LNot (URIU)) {
-          // Assert RTS after reset. Automatic RTS stays active across the
-          // UART driver's MCR writes, so CTS is ready when Linux opens it.
-          \_SB.GDV0.URTM.BRTS (One)
-          Store (10, Local0)
-          While (LAnd (Local0, LNot (\_SB.GDV0.URTM.CTSA))) {
-            Sleep (10)
-            Decrement (Local0)
-          }
+      // PCOK aborts _ON when the VPU rejects the request.
+      \_SB.PCOK (\_SB.PCRQ (RPI_PCC_BT_ID, RPI_PCC_POWER_ON, Zero))
+      Sleep (100) // Allow the controller to come out of reset.
+      If (LNot (URIU)) {
+        // Assert RTS after reset. Automatic RTS stays active across the
+        // UART driver's MCR writes, so CTS is ready when Linux opens it.
+        \_SB.GDV0.URTM.BRTS (One)
+        Store (10, Local0)
+        While (LAnd (Local0, LNot (\_SB.GDV0.URTM.CTSA))) {
+          Sleep (10)
+          Decrement (Local0)
         }
-        Store (One, BTST)
       }
+      Store (One, BTST)
     }
 
     Method (_OFF, 0, Serialized)
     {
-      If (\_SB.PCRQ (RPI_PCC_BT_ID, 0x2, Zero)) {
+      // Complete _OFF on rejection too, as PCOF does, but keep reporting on.
+      If (\_SB.PCRQ (RPI_PCC_BT_ID, RPI_PCC_POWER_OFF, Zero)) {
         Store (Zero, BTST)
         If (LNot (URIU)) {
           \_SB.GDV0.URTM.BRTS (Zero)
         }
         Sleep (100) // Hold the controller in reset before power-on.
+      } Else {
+        Debug = "VPU PCC Bluetooth power-off request failed"
       }
     }
   }

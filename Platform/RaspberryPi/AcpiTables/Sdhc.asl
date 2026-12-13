@@ -34,18 +34,24 @@ Device (SDC1)
   Name (SRTE, 0x2) // Patched by ConfigDxe. Zero routes Wi-Fi to Arasan.
   Name (WSTA, Zero)
 
-  Method (WREQ, 2, Serialized)
-  {
-    If (\_SB.PCRQ (RPI_PCC_WLAN_ID, Arg0, Zero)) {
-      Store (Arg1, WSTA)
-    }
-  }
-
   PowerResource (WLAN, 0, 0)
   {
     Method (_STA, 0, NotSerialized) { Return (WSTA) }
-    Method (_ON, 0, Serialized) { WREQ (One, One) }
-    Method (_OFF, 0, Serialized) { WREQ (0x2, Zero) }
+    Method (_ON, 0, Serialized)
+    {
+      // PCOK aborts _ON when the VPU rejects the request.
+      \_SB.PCOK (\_SB.PCRQ (RPI_PCC_WLAN_ID, RPI_PCC_POWER_ON, Zero))
+      Store (One, WSTA)
+    }
+    Method (_OFF, 0, Serialized)
+    {
+      // Complete _OFF on rejection too, as PCOF does, but keep reporting on.
+      If (\_SB.PCRQ (RPI_PCC_WLAN_ID, RPI_PCC_POWER_OFF, Zero)) {
+        Store (Zero, WSTA)
+      } Else {
+        Debug = "VPU PCC Wi-Fi power-off request failed"
+      }
+    }
   }
 
   Method (_PR0, 0, NotSerialized)
