@@ -20,6 +20,7 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPITHFAN", 2)
   External (\_SB_.EC00.TZ00, DeviceObj)
 #if (RPI_MODEL == 4) && RESIDENT_VPU
   External (\_SB.PCRQ, MethodObj)
+  External (\_SB.PCXF, MethodObj)
 #endif
 
   Scope (\_SB_.EC00)
@@ -99,8 +100,17 @@ DefinitionBlock (__FILE__, "SSDT", 5, "RPIFDN", "RPITHFAN", 2)
         }
         Store (Arg0, FANX)
       }
-      Method (_FST) {
-        Return ( 
+      Method (_FST, 0, Serialized) {
+#if (RPI_MODEL == 4) && RESIDENT_VPU
+        // The VPU holds the speed. Keep the last one set here if it does not answer.
+        If (LEqual (GIOP, 0xFF)) {
+          Store (\_SB.PCXF (RPI_PCC_FAN_ID, Zero, Zero), Local0)
+          If (LNotEqual (Local0, Zero)) {
+            Store (And (Local0, 0xFFFFFFFF), FANX)
+          }
+        }
+#endif
+        Return (
           Package() {
             0, FANX, 0xFFFFFFFF
           }
