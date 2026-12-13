@@ -376,6 +376,22 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "RPIFDN", "RPI", 2)
       }
     }
 
+    Device (VGPU)
+    {
+      Name (_HID, "LNRO0006")
+      Name (_CCA, Zero)
+      Name (_CRS, ResourceTemplate () {
+        Memory32Fixed (ReadWrite, RPI_VIRTIO_AMP_BASE, RPI_VIRTIO_AMP_BYTES)
+        Memory32Fixed (ReadWrite, RPI_VIRTIO_FB_BASE, RPI_VIRTIO_FB_BYTES)
+      })
+      Name (_DSD, Package () {
+        ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"), Package () {
+          Package () { "tx-subspace-id", RPI_VIRTIO_PCC_ID },
+          Package () { "boot-framebuffer-shared", One }
+        }
+      })
+    }
+
     // The AML operation region starts after the firmware-owned signature.
 #if PCC_LEGACY_LAYOUT
     // Compatibility layout for kernels without the PCC OperationRegion fix.

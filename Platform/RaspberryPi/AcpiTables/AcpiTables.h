@@ -75,6 +75,17 @@
 #define RPI_PCC_ACK        0xFE00B3F4
 #define RPI_PCC_IRQ        72
 
+// Dedicated Type 3 header and interrupt. RX messages are polled in AMP RAM.
+#define RPI_VIRTIO_PCC_ID     2
+#define RPI_VIRTIO_PCC_IRQ    74
+#define RPI_VIRTIO_PCC_BASE   0x37850400
+#define RPI_VIRTIO_PCC_BYTES  20
+#define RPI_VIRTIO_PCC_STATUS 0x37850410
+#define RPI_VIRTIO_AMP_BASE   0x37860000
+#define RPI_VIRTIO_AMP_BYTES  0x2000
+#define RPI_VIRTIO_FB_BASE    0x38000000
+#define RPI_VIRTIO_FB_BYTES   0x08000000
+
 // Generic Event Device doorbell, cleared by reading.
 #define RPI_GED_DOORBELL   0xFE00B844
 #define RPI_GED_IRQ        67
